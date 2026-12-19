@@ -309,6 +309,68 @@ export type EmployeeLifecycleResult = {
   employee: EmployeeDetailsResponse
 }
 
+export type EmployeeJobChangeType = 'PROMOTION' | 'DEMOTION' | 'LATERAL_MOVE' | 'REORGANIZATION'
+
+export type EmployeeJobChangeRequest = {
+  changeType: EmployeeJobChangeType
+  positionCode: string
+  departmentCode?: string | null
+  employmentTypeCode?: string | null
+  effectiveDate?: string | null
+  reason: string
+  referenceNumber?: string | null
+}
+
+export type EmployeeAccountStatusResponse = {
+  employeeId: number
+  isActive: boolean
+  mustChangePassword: boolean
+}
+
+export type EmployeeAccountStatusRequest = {
+  isActive: boolean
+  reason: string
+}
+
+export type PasswordResetLinkRequest = { reason: string }
+export type PasswordChangeRequirementRequest = { required: boolean; reason: string }
+
+export type AuditLogEntryResponse = {
+  auditLogId: number
+  actionType?: string | null
+  actorType?: string | null
+  actorUserId?: string | null
+  entityName?: string | null
+  entityId?: string | null
+  oldValues?: string | null
+  newValues?: string | null
+  reason?: string | null
+  correlationId?: string | null
+  occurredAt: string
+}
+
+export type AuditLogPage = {
+  items?: AuditLogEntryResponse[] | null
+  page?: number
+  pageSize?: number
+  totalCount?: number
+}
+
+export type EmployeeRecruitmentDocumentResponse = {
+  candidateApplicationId: number
+  jobRequisitionId: number
+  documentId: number
+  documentType?: string | null
+  title?: string | null
+  fileName?: string | null
+  contentType?: string | null
+  sizeBytes?: number
+  versionNumber?: number
+  isCurrent: boolean
+  submittedAt: string
+  downloadPath?: string | null
+}
+
 export type TerminationReasonResponse = {
   reasonCode: string
   reasonName: string
@@ -642,4 +704,38 @@ export type NotificationFilters = {
   unreadOnly?: boolean
   page?: number
   pageSize?: number
+}
+
+export type ApprovalInboxItem = {
+  requisitionId: number
+  jobTitle?: string | null
+  stepCode?: string | null
+  assignedAt: string
+  dueAt?: string | null
+  isDelegated: boolean
+}
+
+export type ApprovalInboxPage = {
+  items?: ApprovalInboxItem[] | null
+  page?: number
+  pageSize?: number
+  totalCount?: number
+}
+
+export type ApprovalDelegationResponse = {
+  id: number
+  delegatorUserId?: string | null
+  delegateUserId?: string | null
+  workflowDefinitionId?: number | null
+  effectiveFrom: string
+  effectiveTo?: string | null
+  reason?: string | null
+}
+
+export type CreateApprovalDelegationRequest = {
+  delegateUserId: string
+  workflowDefinitionId?: number | null
+  effectiveFrom: string
+  effectiveTo?: string | null
+  reason: string
 }

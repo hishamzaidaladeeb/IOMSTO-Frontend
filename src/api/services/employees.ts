@@ -22,6 +22,14 @@ import type {
   HiredEmployeeResponse,
   HiringRequisitionResponse,
   EmployeeLifecycleResult,
+  EmployeeJobChangeRequest,
+  EmployeeAccountStatusResponse,
+  EmployeeAccountStatusRequest,
+  PasswordResetLinkRequest,
+  PasswordChangeRequirementRequest,
+  AuditLogEntryResponse,
+  AuditLogPage,
+  EmployeeRecruitmentDocumentResponse,
 } from '../contracts.ts'
 import type { ApiClient } from '../client.ts'
 import { isInteger, isOptionalInteger, isOptionalString, isPage, isRecord } from '../validation.ts'
@@ -97,6 +105,30 @@ function isEmployeeLifecycleResult(value: unknown): value is EmployeeLifecycleRe
     && typeof value.operation === 'string'
     && typeof value.effectiveAt === 'string'
     && isEmployeeDetails(value.employee)
+}
+
+function isEmployeeAccountStatus(value: unknown): value is EmployeeAccountStatusResponse {
+  return isRecord(value) && isInteger(value.employeeId)
+    && typeof value.isActive === 'boolean' && typeof value.mustChangePassword === 'boolean'
+}
+
+function isAuditLogEntry(value: unknown): value is AuditLogEntryResponse {
+  return isRecord(value) && isInteger(value.auditLogId)
+    && isOptionalString(value.actionType) && isOptionalString(value.actorType)
+    && isOptionalString(value.actorUserId) && isOptionalString(value.entityName)
+    && isOptionalString(value.entityId) && isOptionalString(value.oldValues)
+    && isOptionalString(value.newValues) && isOptionalString(value.reason)
+    && isOptionalString(value.correlationId) && typeof value.occurredAt === 'string'
+}
+
+function isEmployeeRecruitmentDocument(value: unknown): value is EmployeeRecruitmentDocumentResponse {
+  return isRecord(value) && isInteger(value.candidateApplicationId)
+    && isInteger(value.jobRequisitionId) && isInteger(value.documentId)
+    && isOptionalString(value.documentType) && isOptionalString(value.title)
+    && isOptionalString(value.fileName) && isOptionalString(value.contentType)
+    && isOptionalInteger(value.sizeBytes) && isOptionalInteger(value.versionNumber)
+    && typeof value.isCurrent === 'boolean' && typeof value.submittedAt === 'string'
+    && isOptionalString(value.downloadPath)
 }
 
 function isTerminationReason(value: unknown): value is TerminationReasonResponse {
@@ -246,6 +278,69 @@ export function createEmployeeService(client: ApiClient) {
       return client.json(`/api/employees/${employeeId}/employment-status`, isEmployeeLifecycleResult, {
         method: 'PUT', body: input, session, onUnauthorized,
       })
+    },
+    changeEmployeeJob(
+      session: AuthSession,
+      employeeId: number,
+      input: EmployeeJobChangeRequest,
+      onUnauthorized?: () => void,
+    ) {
+      return client.json(`/api/employees/${employeeId}/job-changes`, isEmployeeLifecycleResult, {
+        method: 'POST', body: input, session, onUnauthorized,
+      })
+    },
+    setEmployeeAccountStatus(
+      session: AuthSession,
+      employeeId: number,
+      input: EmployeeAccountStatusRequest,
+      onUnauthorized?: () => void,
+    ) {
+      return client.json(`/api/employees/${employeeId}/account/status`, isEmployeeAccountStatus, {
+        method: 'PUT', body: input, session, onUnauthorized,
+      })
+    },
+    sendEmployeePasswordResetLink(
+      session: AuthSession,
+      employeeId: number,
+      input: PasswordResetLinkRequest,
+      onUnauthorized?: () => void,
+    ) {
+      return client.request(`/api/employees/${employeeId}/account/password-reset-link`, {
+        method: 'POST', body: input, session, onUnauthorized, expectedStatus: 202,
+      }).then(() => undefined)
+    },
+    setEmployeePasswordChangeRequirement(
+      session: AuthSession,
+      employeeId: number,
+      input: PasswordChangeRequirementRequest,
+      onUnauthorized?: () => void,
+    ) {
+      return client.json(`/api/employees/${employeeId}/account/password-change-requirement`, isEmployeeAccountStatus, {
+        method: 'PUT', body: input, session, onUnauthorized,
+      })
+    },
+    listEmployeeAuditLog(
+      session: AuthSession,
+      employeeId: number,
+      filters: { page?: number; pageSize?: number } = {},
+      onUnauthorized?: () => void,
+      signal?: AbortSignal,
+    ) {
+      const query = client.queryString({ Page: filters.page, PageSize: filters.pageSize })
+      return client.json(`/api/employees/${employeeId}/audit-log${query}`,
+        (value): value is AuditLogPage => isPage(value, isAuditLogEntry),
+        { session, onUnauthorized, signal })
+    },
+    listEmployeeRecruitmentDocuments(
+      session: AuthSession,
+      employeeId: number,
+      onUnauthorized?: () => void,
+      signal?: AbortSignal,
+    ) {
+      return client.json(`/api/employees/${employeeId}/recruitment-documents`,
+        (value): value is EmployeeRecruitmentDocumentResponse[] =>
+          Array.isArray(value) && value.every(isEmployeeRecruitmentDocument),
+        { session, onUnauthorized, signal })
     },
     listTerminationReasons(session: AuthSession, onUnauthorized?: () => void, signal?: AbortSignal) {
       return client.json('/api/employees/termination-reasons', (value): value is TerminationReasonResponse[] =>

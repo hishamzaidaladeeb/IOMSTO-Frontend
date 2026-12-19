@@ -6,6 +6,7 @@ import { usePreferences } from '../../preferences'
 import { WorkspaceShell, type WorkspaceNavigationItem } from '../../components/WorkspaceShell'
 import { HrDashboardPage } from '../hr/HrDashboardPage'
 import { VacancyDetailPage, VacanciesPage } from '../recruitment/VacanciesPage'
+import ZipDesignApp from '../../zipDesign/App'
 
 export type UserWorkspaceRole = WorkspaceRole
 
@@ -235,6 +236,10 @@ export function UserRoleWorkspace({ role }: { role: UserWorkspaceRole }) {
   if (session.mustChangePassword) return <Navigate to="/change-password" replace />
   if (!canAccessWorkspace(currentUser, role)) return <Navigate to="/access-denied" replace />
 
+  // The zip design is the primary visual workspace for every verified role.
+  // Backend feature routes remain separately protected in App.tsx.
+  return <ZipDesignApp />
+
   const allPages = pagesForRole(role)
   const guardedHrFeature: Partial<Record<string, ProtectedFeature>> = {
     employees: 'employees',
@@ -287,7 +292,7 @@ export function UserRoleWorkspace({ role }: { role: UserWorkspaceRole }) {
       ]
     : []
 
-  const displayName = currentUser.fullName?.trim() || currentUser.username?.trim() || t('auth.sessionActive')
+  const displayName = currentUser!.fullName?.trim() || currentUser!.username?.trim() || t('auth.sessionActive')
   const showHrDashboard = role === 'hr.manager' && (active.key === 'dashboard' || active.key === 'reports')
   const embeddedVacancyPage = active.key === 'jobs' || internalVacancyDetail
   return <WorkspaceShell
@@ -296,7 +301,7 @@ export function UserRoleWorkspace({ role }: { role: UserWorkspaceRole }) {
     currentUserName={displayName}
     currentUserRole={roleName(role, lang)}
     onSignOut={signOut}
-    session={session}
+    session={session!}
     onUnauthorized={expireSession}
     designSystemTo={role === 'hr.manager' ? `${base}/system` : undefined}
   >
@@ -332,8 +337,10 @@ export function UserRoleWorkspace({ role }: { role: UserWorkspaceRole }) {
           : active.key === 'jobs'
             ? <VacanciesPage embedded basePath={`${base}/jobs`} />
         : showHrDashboard
-        ? <HrDashboardPage
-          session={session}
+        ? active.key === 'dashboard'
+          ? <ZipDesignApp />
+          : <HrDashboardPage
+          session={session!}
           onUnauthorized={expireSession}
           canViewReports={featurePermissionDecision(currentUser, 'reports') === 'allowed'}
           canOpenEmployees={featurePermissionDecision(currentUser, 'employees') === 'allowed'}

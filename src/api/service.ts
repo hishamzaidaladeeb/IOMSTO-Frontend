@@ -7,6 +7,7 @@ import { createNotificationService } from './services/notifications.ts'
 import { createReportService } from './services/reports.ts'
 import { createRecruitmentService } from './services/recruitment.ts'
 import { createVacancyService } from './services/vacancies.ts'
+import { createWorkflowService } from './services/workflows.ts'
 
 const client = createApiClient({
   baseUrl: apiBaseUrl,
@@ -19,3 +20,4 @@ export const notificationApi = createNotificationService(client)
 export const reportApi = createReportService(client)
 export const recruitmentApi = createRecruitmentService(client)
 export const vacancyApi = createVacancyService(client)
+export const workflowApi = createWorkflowService(client)

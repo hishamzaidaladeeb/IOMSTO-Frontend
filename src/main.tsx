@@ -5,6 +5,7 @@ import App from './App'
 import { AuthProvider } from './auth/context'
 import { PreferencesProvider } from './preferences'
 import './styles.css'
+import './zipDesign/index.css'
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

@@ -6,6 +6,7 @@ import { createNotificationService } from './services/notifications.ts'
 import { createReportService } from './services/reports.ts'
 import { createRecruitmentService } from './services/recruitment.ts'
 import { createVacancyService } from './services/vacancies.ts'
+import { createWorkflowService } from './services/workflows.ts'
 
 export { ApiError, apiErrorMessage } from './client.ts'
 export type * from './contracts.ts'
@@ -20,6 +21,7 @@ export function createBackendApi(options: ApiClientOptions = {}) {
     ...createNotificationService(client),
     ...createReportService(client),
     ...createVacancyService(client),
+    ...createWorkflowService(client),
   }
 }
 
