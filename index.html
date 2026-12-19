@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#0d2632" />
+    <meta name="description" content="IOMSTO — مساحة تشغيل داخلية للمؤسسات التقنية" />
+    <script>
+      (function () {
+        try {
+          var root = document.documentElement;
+          var lang = localStorage.getItem('iomsto-lang') === 'en' ? 'en' : 'ar';
+          var theme = localStorage.getItem('iomsto-theme') === 'dark' ? 'dark' : 'light';
+          root.lang = lang;
+          root.dir = lang === 'ar' ? 'rtl' : 'ltr';
+          root.dataset.theme = theme;
+        } catch (e) { /* storage blocked: defaults apply */ }
+      })();
+    </script>
+    <title>IOMSTO — مساحة العمليات الداخلية</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

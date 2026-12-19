@@ -1,0 +1,71 @@
+# BACKEND Permissions and API Gaps
+
+## Verified API and permission state
+
+| Area | Action | User/role evidence | Permission | HTTP | Data | Current state | Missing/required evidence | Requested Backend action |
+|---|---|---|---|---|---|---|---|---|
+| Employees | List/search with pagination | Scoped `/api/auth/me` department permissions | `HR.EMPLOYEE.VIEW` | `GET /api/employees/search?Query=&DepartmentCode=&StatusCode=&Page=&PageSize=` | Live Swagger defines `items`, `page`, `pageSize`, and `totalCount`; it does not define `totalPages`. | Implemented; the UI derives page count from `totalCount`/`pageSize`, or reports that navigation is unavailable when either is missing. Total count is displayed only when returned. | `FRONTEND-API-REQUESTS.md` uses lower-camel query keys, while live Swagger uses the capitalized keys above. No status-code enum is defined in the endpoint schema. | Align the frontend reference and confirm official status-code values |
+| Employee details | Open details | Scoped department permission | `HR.EMPLOYEE.VIEW` | `GET /api/employees/{id}` | Live Swagger defines identity, employment, account, and `history` (`EmploymentHistoryEntry`) fields. It does not define a requisition link on `EmployeeDetailsResponse`. | Implemented for identity/employment and documented employment-history fields. `account` remains unrendered because field-level visibility is not specified. | No role/field-level visibility rules for account summary; no employee-to-requisition identifier in the response schema. | Confirm account-summary visibility and provide a requisition link if hiring details should be connected |
+| Employee documents | List documents | Scoped department permission | `HR.EMPLOYEE.VIEW`; download separately | `GET /api/employees/{id}/documents?includeArchived=false&includeVersions=true` | Document metadata and versions | Implemented | Live Swagger multipart fields are `DocumentType`, `Title`, `Note`, and `file`; they match the existing request. | None for the upload field names in the live Swagger contract |
+| Employee documents | Download version | Department permission | `HR.EMPLOYEE.DOWNLOAD` | `GET /api/employees/{id}/documents/{documentId}/content?version={version}` | Binary content | Implemented | No gap in current contract | Retain server-side scope/permission checks |
+| Employee documents | Archive | Department permission | `HR.EMPLOYEE.ARCHIVE` | `POST /api/employees/{id}/documents/{documentId}/archive` | `{ reason }` | Implemented | No gap in current contract | Retain server-side scope/permission checks |
+| Personal details | Edit | Department permission and known non-self employee ID | `HR.EMPLOYEE.EDIT` | `PUT /api/employees/{id}/personal` | Name, email, phone, reason | Implemented | None for the current contract | Retain self-edit and scope checks |
+| Employee lifecycle | Change employment status | Department-scoped employee edit permission; Backend remains authoritative for role and resource scope | `PUT /api/employees/{id}/employment-status` | `statusCode`, required `reason`, optional `referenceNumber`; `EmployeeLifecycleResult` | Implemented from the supplied Backend handoff. The UI offers only `ACTIVE`, `ON_LEAVE`, and `SUSPENDED`, validates the returned employee, and refreshes the employee and history views. Unit and mocked browser tests pass; no live write was performed. | The published Swagger returned HTTP 503 during this task, so deployment of this operation could not be re-confirmed. | Confirm the operation is deployed and exercise it with an authorized test account |
+| Employee lifecycle | Terminate employment | Department-scoped employee edit permission; Backend remains authoritative for role and resource scope | `GET /api/employees/termination-reasons`; `POST /api/employees/{id}/termination` | Server-provided reason catalogue; required termination reason, last working date, and details; optional account disable and reference; `EmployeeLifecycleResult` | Implemented from the supplied Backend handoff. The UI requires a server-returned reason, confirms the destructive intent, refreshes employee/history data, and reloads the employee on `409`. Unit and mocked browser tests pass; no live write was performed. | The published Swagger returned HTTP 503 during this task, so deployment of these operations could not be re-confirmed. | Confirm both operations are deployed and exercise them with an authorized test account |
+| Employee lifecycle | Transfer employee | Department-scoped employee edit permission; Backend remains authoritative for role and resource scope | `POST /api/employees/{id}/transfers` | Required department/position codes and reason; optional effective date, supervisor employee ID, and reference; `EmployeeLifecycleResult` | Implemented from the supplied Backend handoff. Form and service send only documented fields, refresh employee/history data, and reload on `409`; unit and mocked browser tests pass. No live write was performed. | The published Swagger returned HTTP 503 during this task, so deployment could not be re-confirmed. | Confirm the operation is deployed and exercise it with an authorized test account |
+| Employee lifecycle | Change supervisor | Department-scoped employee edit permission; Backend remains authoritative for role and resource scope | `PUT /api/employees/{id}/supervisor` | Required `supervisorEmployeeId` (nullable to clear) and reason; `EmployeeLifecycleResult` | Implemented from the supplied Backend handoff. UI distinguishes assigning an employee ID from explicitly clearing the assignment; unit and mocked browser tests pass. No live write was performed. | The published Swagger returned HTTP 503 during this task, so deployment could not be re-confirmed. | Confirm the operation is deployed and exercise it with an authorized test account |
+| Hiring details | Read requisition | Department/HR permission used by recruitment screen | Documented HR permissions already used by the recruitment feature | `GET /api/job-requisitions/{id}` | Requisition ID, department, title, requested employee ID, created/open/closed dates, status | Not requested from employee details; Swagger has no linked requisition ID in `EmployeeDetailsResponse`. | No documented employee-to-requisition link, employee name, requester display name, department-manager name, approver name, or hiring reason field | Return an explicit requisition ID/link and any required display fields; do not infer roles |
+| Admin | Preview route | Exact `SystemAdmin` role claim from `/api/auth/me` | No new admin permission is granted | No Backend request in preview | UI preview only | Role claim is required to open the labelled preview; no administrative operation is performed | Confirm official Admin permission and route/API scope | Define and approve an official Admin permission and endpoint list |
+| Recruitment | Existing requisition operations | `/api/auth/me` department scope | `HR.RECRUITMENT.MANAGE`, `HR.HIRING.APPROVE`, `HR.HIRING.REVIEW` | Existing routes in `src/api/services/recruitment.ts` | Existing requisition contracts | Implemented or contract-blocked as documented | Rejection and open-state contract gaps remain | Confirm official status values and rejection/open contracts |
+
+## Employee hiring-field source and status
+
+| Field | Source in current code | Available now | Distinction |
+|---|---|---|---|
+| Full name | `EmployeeDetailsResponse.fullName` from `GET /api/employees/{id}` | Yes, when returned | Employee identity |
+| Department | `EmployeeDetailsResponse.employment.departmentName/departmentCode` | Yes, when returned | Employment department |
+| Job title | `EmployeeDetailsResponse.employment.jobTitle` | Yes, when returned | Employee role |
+| Hiring reason | No documented field | No | Not inferred from job description |
+| Request owner/person who requested hiring | `JobRequisitionResponse.requestedByEmployeeId` from `GET /api/job-requisitions/{id}` | ID only if the requisition ID is independently available | This is a request owner employee ID, not a display name; employee details do not provide the requisition ID |
+| Department manager | No field in current contracts | No | Separate role; not inferred from requester or approver |
+| Request creator | No separate field | No | Must not be merged with requester or approver |
+| Approver | No separate field | No | Must not be merged with requester or department manager |
+| Request date | `JobRequisitionResponse.createdAt` | Only if the requisition is independently identified | Request creation date |
+| Requisition number | `JobRequisitionResponse.id` | Only if the requisition is independently identified | Employee details have no link field |
+| Requisition status | `JobRequisitionResponse.requisitionStatus` | Only if the requisition is independently identified | Status contract remains to be confirmed if enumerated values are required |
+
+## Preview pages and development-only actions
+
+Role-workspace previews are gated by the exact role claim returned from `/api/auth/me` (`SystemAdmin`, `HrManager`, `FinanceManager`, `ProjectManager`, `TeamLead`, or `Employee`). The employee-directory preview instead requires scoped `HR.EMPLOYEE.VIEW`. A preview is not an operational permission; any linked Backend route independently checks its own permission and scope.
+
+| Page | Preview mapping | Backend action | State | Backend action required |
+|---|---|---|---|---|
+| Employees | Exact `HrManager` claim for the HR preview; actual page requires scoped `HR.EMPLOYEE.VIEW` | Existing employee APIs | Real where documented; scope checked by the protected feature route | Confirm authoritative employee detail schemas and search contract |
+| Recruitment | Role preview requires an exact documented role claim; actual page requires the documented scoped recruitment permission | Existing requisition APIs | Real where documented | Preserve independent permission and scope checks |
+| Hiring requests | Role preview requires an exact documented role claim; actual page requires scoped `HR.HIRING.REVIEW` | Existing hiring APIs | Reads are real; approval UI remains blocked until requester/creator identity needed by the documented non-creator rule is returned | Return requester/creator user ID or clarify a server-enforced safe action contract |
+| Finance | Authenticated preview only | None | Preview only | Supply endpoint, method, fields, and approved permission |
+| Projects | Authenticated preview only | None in the secured role workspace | Preview only; no protected Backend write | Supply project APIs and permissions |
+| Tasks | Authenticated preview only | None | Preview only | Supply task APIs and permissions |
+| Reports | Authenticated preview only | None | Preview only | Supply report source endpoints and permissions |
+| Admin | Exact `SystemAdmin` role claim; no Admin operation is enabled | None | Preview only; no administrative operation is performed | Supply official Admin permission and administrative endpoints |
+
+Every preview action uses the message: “هذه الوظيفة قيد التطوير، ولم يتم ربطها بالـ Backend بعد” / “This function is under development and has not been connected to the Backend yet”. No preview action sends a write/delete/approval request.
+
+## Role workspace implementation status
+
+| Verified role claim / permission | Workspace route | Actual visual components | Backend-linked components | Development-preview components |
+|---|---|---|---|---|
+| `SystemAdmin` claim | `/admin` and `/admin/:page` | Dashboard, users/roles, permissions, audit pages | None without an approved Admin API contract | Users, roles, permissions, audit actions |
+| `HrManager` claim | `/hr-manager` and `/hr-manager/:page` | Dashboard, employee, recruitment, hiring-requests, HR reports pages | Dashboard report requires `HR.REPORTS.VIEW`; employee list/details/documents, recruitment, and hiring requests require their matching scoped permissions | Leave, attendance, organization, and other HR actions without completed module integration |
+| `FinanceManager` claim | `/finance-manager` and `/finance-manager/:page` | Dashboard, budgets, expenses, financial reports | No finance write API is documented; payroll read permission remains separately enforced | Budget, expense, and report actions |
+| `ProjectManager` claim | `/project-manager` and `/project-manager/:page` | Dashboard, projects, tasks, project reports | None in the secured role workspace; legacy demo project/task screens are separate and not Backend-connected | Project, task, and report actions |
+| `TeamLead` claim | `/team-lead` and `/team-lead/:page` | Dashboard, team, tasks, team reports | None; no documented team/task API or permission was found | Team, task, and report actions |
+| `Employee` claim | `/employee` and `/employee/:page` | Dashboard, profile, documents, tasks | The general `/employees` route is separately protected; no self-service profile/document API is confirmed | Employee tasks and self-service profile/document endpoints |
+| Scoped `HR.EMPLOYEE.VIEW` permission | `/employees-workspace` and `/employees-workspace/:page` | Dashboard, directory, documents, employee reports | Directory/documents link to `/employees`, which checks scoped employee permission | Employee reports |
+
+## Supplied-document contract gaps
+
+- The employee search example in `FRONTEND-API-REQUESTS.md` uses lower-camel query keys, while the live Swagger defines capitalized `Query`, `DepartmentCode`, `StatusCode`, `Page`, and `PageSize`; the service follows live Swagger.
+- Live Swagger's employee-search paging schema contains `items`, `page`, `pageSize`, and `totalCount`, not `totalPages`. The UI derives page count only from `totalCount` and `pageSize`; it does not rely on an undocumented `totalPages` extension.
+- The live Swagger defines the employee-details `history` fields; the UI renders only those documented employment-history fields. It also defines an `account` summary, but no field-level privacy or role-visibility rule was found, so that summary remains hidden.
+- The hiring-request guide documents approval steps and says the requester must not approve their own request. The documented `HiringRequestResponse` omits a requester/creator user ID, so the interface continues to withhold approve/reject controls rather than guess ownership.
