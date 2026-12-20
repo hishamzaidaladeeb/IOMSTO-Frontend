@@ -25,6 +25,16 @@ export type ChangePasswordRequest = {
   newPassword: string
 }
 
+export type ForgotPasswordRequest = {
+  email: string
+}
+
+export type ResetPasswordRequest = {
+  userId: string
+  token: string
+  newPassword: string
+}
+
 export type CurrentUserDepartmentScope = {
   departmentId?: number
   departmentCode?: string | null
@@ -168,6 +178,37 @@ export function createAuthApi({
   const apiRoot = baseUrl.trim().replace(/\/+$/, '')
   const loginUrl = `${apiRoot}/api/auth/login`
 
+  async function passwordRecoveryRequest(path: string, body: object, expectedStatus: number): Promise<void> {
+    const controller = new AbortController()
+    let timedOut = false
+    const timer = setTimeout(() => {
+      timedOut = true
+      controller.abort()
+    }, timeoutMs)
+
+    let response: Response
+    try {
+      response = await fetchImpl(`${apiRoot}${path}`, {
+        method: 'POST',
+        headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+        signal: controller.signal,
+      })
+    } catch {
+      throw new AuthApiError(timedOut ? 'timeout' : 'network')
+    } finally {
+      clearTimeout(timer)
+    }
+
+    if (response.status !== expectedStatus) {
+      const kind = response.status === 400 ? 'validation'
+        : response.status === 401 ? 'unauthorized'
+          : response.status === 403 ? 'forbidden'
+            : response.ok ? 'invalid_response' : 'http'
+      throw new AuthApiError(kind, response.status)
+    }
+  }
+
   return {
     async login(credentials: LoginCredentials): Promise<AuthSession> {
       const controller = new AbortController()
@@ -260,6 +301,16 @@ export function createAuthApi({
       const currentUser = parseCurrentUserResponse(body)
       if (!currentUser) throw new AuthApiError('invalid_response')
       return currentUser
+    },
+    async forgotPassword(input: ForgotPasswordRequest): Promise<void> {
+      await passwordRecoveryRequest('/api/auth/forgot-password', { email: input.email }, 202)
+    },
+    async resetPassword(input: ResetPasswordRequest): Promise<void> {
+      await passwordRecoveryRequest('/api/auth/reset-password', {
+        userId: input.userId,
+        token: input.token,
+        newPassword: input.newPassword,
+      }, 204)
     },
     async changePassword(
       input: ChangePasswordRequest,

@@ -528,6 +528,47 @@ export type ChangeApplicationStatusRequest = {
 
 export type CandidateApplicationStatus = string
 
+export type CandidateDocumentResponse = {
+  documentId: number
+  documentType: string
+  title?: string | null
+  note?: string | null
+  fileName: string
+  contentType: string
+  sizeBytes: number
+  versionNumber: number
+  status: string
+  isCurrent: boolean
+  submittedAt: string
+}
+
+export type UploadCandidateDocumentRequest = {
+  file: File
+  fileName: string
+  documentType: 'CV' | 'COVER_LETTER' | 'CERTIFICATE' | 'ID_DOCUMENT' | 'OTHER'
+  title?: string
+  note?: string
+}
+
+export type DepartmentRoleAssignmentResponse = {
+  id: number
+  userId: string
+  roleName: string
+  departmentId: number
+  effectiveFrom: string
+  effectiveTo?: string | null
+  reason: string
+}
+
+export type CreateDepartmentRoleAssignmentRequest = {
+  userId: string
+  roleName: string
+  departmentId: number
+  effectiveFrom: string
+  effectiveTo?: string | null
+  reason: string
+}
+
 export type CandidateInterviewResponse = {
   id: number
   candidateApplicationId: number

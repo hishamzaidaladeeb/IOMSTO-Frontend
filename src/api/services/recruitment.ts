@@ -1,12 +1,14 @@
 import type { AuthSession } from '../../auth/session.ts'
 import type {
   CandidateApplicationResponse,
+  CandidateDocumentResponse,
   CandidateInterviewResponse,
   ChangeApplicationStatusRequest,
   CompleteCandidateInterviewRequest,
   CreateJobOfferRequest,
   CreateJobRequisitionInput,
   CreateCandidateApplicationRequest,
+  UploadCandidateDocumentRequest,
   ExecutiveJobRequisitionDecisionRequest,
   JobOfferResponse,
   JobRequisitionFilters,
@@ -52,6 +54,21 @@ function isCandidateApplication(value: unknown): value is CandidateApplicationRe
     && isOptionalString(value.appliedAt)
 }
 
+function isCandidateDocument(value: unknown): value is CandidateDocumentResponse {
+  return isRecord(value)
+    && isInteger(value.documentId)
+    && typeof value.documentType === 'string'
+    && isOptionalString(value.title)
+    && isOptionalString(value.note)
+    && typeof value.fileName === 'string'
+    && typeof value.contentType === 'string'
+    && isInteger(value.sizeBytes)
+    && isInteger(value.versionNumber)
+    && typeof value.status === 'string'
+    && typeof value.isCurrent === 'boolean'
+    && typeof value.submittedAt === 'string'
+}
+
 function isCandidateInterview(value: unknown): value is CandidateInterviewResponse {
   return isRecord(value)
     && isInteger(value.id)
@@ -80,6 +97,8 @@ const requisitionArray = (value: unknown): value is JobRequisitionResponse[] =>
   Array.isArray(value) && value.every(isJobRequisition)
 const applicationArray = (value: unknown): value is CandidateApplicationResponse[] =>
   Array.isArray(value) && value.every(isCandidateApplication)
+const candidateDocumentArray = (value: unknown): value is CandidateDocumentResponse[] =>
+  Array.isArray(value) && value.every(isCandidateDocument)
 const interviewArray = (value: unknown): value is CandidateInterviewResponse[] =>
   Array.isArray(value) && value.every(isCandidateInterview)
 
@@ -163,6 +182,46 @@ export function createRecruitmentService(client: ApiClient) {
     ) {
       return client.json(`/api/job-requisitions/${jobRequisitionId}/applications/${applicationId}/status`, isCandidateApplication, {
         method: 'POST', body: input, session, onUnauthorized,
+      })
+    },
+    uploadCandidateDocument(
+      session: AuthSession,
+      jobRequisitionId: number,
+      applicationId: number,
+      input: UploadCandidateDocumentRequest,
+      onUnauthorized?: () => void,
+    ) {
+      const body = new FormData()
+      body.append('DocumentType', input.documentType)
+      body.append('file', input.file, input.fileName)
+      if (input.title) body.append('Title', input.title)
+      if (input.note) body.append('Note', input.note)
+      return client.json(`/api/job-requisitions/${jobRequisitionId}/applications/${applicationId}/documents`, isCandidateDocument, {
+        method: 'POST', body, session, onUnauthorized, expectedStatus: 201,
+      })
+    },
+    listCandidateDocuments(
+      session: AuthSession,
+      jobRequisitionId: number,
+      applicationId: number,
+      includeHistory = false,
+      onUnauthorized?: () => void,
+      signal?: AbortSignal,
+    ) {
+      const query = client.queryString({ includeHistory })
+      return client.json(`/api/job-requisitions/${jobRequisitionId}/applications/${applicationId}/documents${query}`, candidateDocumentArray, {
+        session, onUnauthorized, signal,
+      })
+    },
+    downloadCandidateDocument(
+      session: AuthSession,
+      jobRequisitionId: number,
+      applicationId: number,
+      documentId: number,
+      onUnauthorized?: () => void,
+    ) {
+      return client.blob(`/api/job-requisitions/${jobRequisitionId}/applications/${applicationId}/documents/${documentId}/content`, {
+        session, onUnauthorized,
       })
     },
     listCandidateInterviews(session: AuthSession, applicationId: number, onUnauthorized?: () => void, signal?: AbortSignal) {

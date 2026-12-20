@@ -18,10 +18,9 @@ export const names = ['أحمد المطيري','سارة العتيبي','مح�
 const jobs = ['مهندس برمجيات','مصممة تجربة مستخدم','مدير الموارد البشرية','منسقة عمليات','محلل مالي','أخصائية تجربة العملاء','مهندس بنية تحتية','مديرة منتج','أخصائي استقطاب','مديرة عمليات','محاسب','أخصائية دعم']
 const firstNames = ['يوسف','علي','عائشة','عبدالعزيز','فاطمة','مشاعل','سلمان','دانا','ماجد','بدر','جود','العنود','هيا','تركي','سلطان','أمل','روان']
 const families = ['السالم','الفهد','الناصر','الموسى','العلي','المنصور','العمر','الحميد','السليم','الراشد','العبدالله','الزيد','الخالد','الراجحي']
-export const initialEmployees:Employee[] = Array.from({length:248},(_,i)=> ({
-  id:`EMP-${1001+i}`,name:names[i]??`${firstNames[(i-12)%17]} ${families[Math.floor((i-12)/17)]}`, job:jobs[i%12], dept:departments[i%6],
-  email:`employee${1001+i}@iomsto.sa`,phone:`+966 55 000 ${1001+i}`,date:i>239?dateAt(-i%15):'12 يناير 2024',status:i>=236&&i<240?'غير نشط':'نشط',balance:12+i%12,
-}))
+// Employees must come from Backend. Keep this empty so a failed or pending API
+// request never displays fabricated employee rows.
+export const initialEmployees:Employee[] = []
 
 const make = (prefix:string, rows:string[][]):Entry[] => rows.map(([name,person,dept,status,detail],i)=>({id:`${prefix}-${101+i}`,name,person,dept,date:dateAt(-i),day:isoDay(-i),status,detail}))
 

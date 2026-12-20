@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import Dashboard, { Charts } from './Dashboard'
-import { dateAt, departments, formFields, groups, initialEmployees, initialRecords, isoDay, modules, payrollNet, requestKinds, roles, shortDate, waiting, type Employee, type Entry, type Role } from './hr-data'
+import { dateAt, departments, formFields, groups, initialRecords, isoDay, modules, payrollNet, requestKinds, roles, shortDate, waiting, type Employee, type Entry, type Role } from './hr-data'
 import { Avatar, Badge, Heading, Icon, field, panel, primary, secondary } from './hr-ui'
 import { useAuth } from '../auth/context'
 import { backendPermissions } from '../auth/permissions'
@@ -195,7 +195,7 @@ export default function App() {
   const canViewRecruitment = hasPermission(backendPermissions.recruitmentManage)||hasPermission(backendPermissions.hiringApprove)
   const [page,setPage]=useState('dashboard')
   const [role,setRole]=useState<Role>(roles[0])
-  const [employees,setEmployees]=useState(initialEmployees)
+  const [employees,setEmployees]=useState<Employee[]>([])
   const [records,setRecords]=useState(initialRecords)
   const [dialog,setDialog]=useState<DialogState|null>(null)
   const [hiringRequisitions,setHiringRequisitions]=useState<HiringRequisitionResponse[]>([])
@@ -506,14 +506,14 @@ export default function App() {
         <div className="flex items-center gap-2 sm:gap-3">
           <button onClick={()=>{setSearch('');setDialog({type:'search'})}} aria-label="بحث شامل" className="flex min-h-11 min-w-11 items-center gap-2 rounded-lg border border-line bg-[#f7f9fc] px-3 text-muted hover:bg-canvas"><Icon name="search" size={18}/><span className="hidden md:inline">بحث في النظام...</span></button>
           <button onClick={()=>setDialog({type:'notifications'})} aria-label={`الإشعارات: ${pending.length} طلبات معلقة`} className="relative grid size-11 place-items-center rounded-lg border border-line text-muted hover:bg-canvas"><Icon name="bell" size={19}/>{pending.length>0&&<span className="absolute end-2.5 top-2 size-2 rounded-full bg-[#d57540] ring-2 ring-white"/>}</button>
-          <div className="relative"><button className="flex min-h-11 items-center gap-2 rounded-lg px-1.5 text-start hover:bg-canvas" aria-label={`الدور الحالي: ${role}. تغيير الدور التجريبي`} aria-expanded={roleMenu} onClick={()=>setRoleMenu(!roleMenu)}><Avatar name={manager?'محمد القحطاني':lead?'أحمد المطيري':hr?'سارة العتيبي':employees[0].name}/><span className="hidden leading-tight sm:block"><strong className="block">{manager?'محمد القحطاني':lead?'أحمد المطيري':hr?'سارة العتيبي':employees[0].name}</strong><span className="block text-muted">{role}</span></span><Icon name="down" size={15}/></button>
+          <div className="relative"><button className="flex min-h-11 items-center gap-2 rounded-lg px-1.5 text-start hover:bg-canvas" aria-label={`الدور الحالي: ${role}. تغيير الدور التجريبي`} aria-expanded={roleMenu} onClick={()=>setRoleMenu(!roleMenu)}><Avatar name={manager?'محمد القحطاني':lead?'أحمد المطيري':hr?'سارة العتيبي':self.name||'المستخدم الحالي'}/><span className="hidden leading-tight sm:block"><strong className="block">{manager?'محمد القحطاني':lead?'أحمد المطيري':hr?'سارة العتيبي':self.name||'المستخدم الحالي'}</strong><span className="block text-muted">{role}</span></span><Icon name="down" size={15}/></button>
             {roleMenu&&<div className={`${panel} absolute end-0 top-[calc(100%+8px)] w-60 p-2`} onKeyDown={e=>{if(e.key==='Escape')setRoleMenu(false)}}><p className="px-2 py-1 font-semibold text-muted">تبديل الدور التجريبي</p>{roles.map(r=><button key={r} aria-pressed={r===role} className={`flex min-h-11 w-full items-center justify-between rounded-lg px-2 text-start hover:bg-canvas ${r===role?'font-bold text-brand':''}`} onClick={()=>{setRole(r);go('dashboard')}}>{r}{r===role&&<Icon name="check" size={16}/>}</button>)}</div>}
           </div>
         </div>
       </header>
       <main className="mx-auto max-w-[1560px] space-y-5 px-4 pt-4 pb-8 sm:px-7 sm:pt-5">
         {page==='dashboard'&&<><div className="flex items-center gap-2 text-muted"><Icon name="calendar" size={16}/>{dateLabel}</div><Dashboard employees={scopedEmployees} records={{...scopedRecords,attendance:todayAttendance}} go={go} open={openRecord} canAdd={canCreateEmployees} add={()=>setDialog({type:'employee'})}/></>}
-        {page==='employees'&&(!hr&&!lead?<Profile key={employees[0].id} employee={employees[0]} records={scopedRecords} go={()=>go('dashboard')} open={openRecord}/>:<>
+        {page==='employees'&&(!hr&&!lead?(self.id?<Profile key={self.id} employee={self} records={scopedRecords} go={()=>go('dashboard')} open={openRecord}/>:<section className={`${panel} p-6`}><h2 className="text-xl font-bold">لا توجد بيانات موظف</h2><p className="mt-2 text-muted">سيظهر ملفك الوظيفي بعد تحميل بياناتك من Backend.</p></section>):<>
           <Heading title="الموظفون" desc="دليل الموظفين وإدارة بياناتهم الوظيفية." action={canCreateEmployees&&<button className={primary} onClick={()=>setDialog({type:'employee'})}><Icon name="plus" size={18}/>إضافة موظف</button>}/>
           <Filters {...{query,setQuery,dept,setDept,status,setStatus,orgNames}} statuses={['نشط','غير نشط']}/>
           {(()=>{const filtered=scopedEmployees.filter(e=>match(`${e.name} ${e.id} ${e.email} ${e.job}`,e.dept,e.status));return <Table key={`${query}/${status}/${dept}`} headers={['الموظف','الإدارة','المسمى الوظيفي','الحالة','الإجراءات']} sortValues={filtered.map(e=>[e.name,e.dept,e.job,e.status])} rows={filtered.map((e,i)=>[<button onClick={()=>showProfile(e.id)} className="flex min-h-11 items-center gap-2 text-start hover:text-brand"><Avatar name={e.name} i={i}/><span><strong className="block">{e.name}</strong><bdi className="text-muted">{e.id}</bdi></span></button>,e.dept,e.job,<Badge status={e.status}/>,<div className="flex gap-2"><button className={secondary} onClick={()=>showProfile(e.id)}>الملف</button>{hr&&<button className={secondary} aria-label={`تعديل ${e.name}`} onClick={()=>setDialog({type:'employee',employee:e})}><Icon name="edit" size={16}/></button>}{allowedEmployeeDelete(e)&&<button className={`${secondary} text-[#9d3146]`} onClick={()=>setDialog({type:'delete',key:'employees',id:e.id,name:e.name})}>حذف</button>}</div>])}/ >})()}

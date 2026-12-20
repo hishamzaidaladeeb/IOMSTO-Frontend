@@ -2,6 +2,7 @@ import { apiBaseUrl } from './config'
 import { createApiClient } from './client.ts'
 import { createEmployeeService } from './services/employees.ts'
 import { createHiringService } from './services/hiring.ts'
+import { createIamService } from './services/iam.ts'
 import { createLeaveAttendanceService } from './services/leaveAttendance.ts'
 import { createNotificationService } from './services/notifications.ts'
 import { createReportService } from './services/reports.ts'
@@ -15,6 +16,7 @@ const client = createApiClient({
 
 export const employeeApi = createEmployeeService(client)
 export const hiringApi = createHiringService(client)
+export const iamApi = createIamService(client)
 export const leaveAttendanceApi = createLeaveAttendanceService(client)
 export const notificationApi = createNotificationService(client)
 export const reportApi = createReportService(client)
