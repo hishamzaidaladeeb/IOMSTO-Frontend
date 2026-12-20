@@ -73,6 +73,7 @@ export function EmployeeDetailsPanel({ employeeId, session, onUnauthorized, onCl
   const [loading, setLoading] = useState(true)
   const [documentsLoading, setDocumentsLoading] = useState(false)
   const [savingPersonal, setSavingPersonal] = useState(false)
+  const [invitingAccount, setInvitingAccount] = useState(false)
   const [downloadingId, setDownloadingId] = useState<number | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [conflictError, setConflictError] = useState<string | null>(null)
@@ -128,6 +129,7 @@ export function EmployeeDetailsPanel({ employeeId, session, onUnauthorized, onCl
   const archivingRef = useRef(false)
   const downloadingRef = useRef(false)
   const uploadingDocumentRef = useRef(false)
+  const invitingAccountRef = useRef(false)
 
   const departmentCode = employee?.employment?.departmentCode ?? null
   const canViewDepartment = Boolean(departmentCode && hasDepartmentPermission(
@@ -141,6 +143,12 @@ export function EmployeeDetailsPanel({ employeeId, session, onUnauthorized, onCl
   const canArchive = Boolean(departmentCode && hasDepartmentPermission(
     currentUser, backendPermissions.employeeArchive, { departmentCode },
   ))
+  const canInviteAccount = Boolean(
+    employee
+    && departmentCode
+    && canEditPersonal
+    && employee.employment?.statusCode === 'ACTIVE'
+  )
   const loadDocuments = useCallback(async (signal?: AbortSignal) => {
     setDocumentsLoading(true)
     setDocumentsError(null)
@@ -286,6 +294,26 @@ export function EmployeeDetailsPanel({ employeeId, session, onUnauthorized, onCl
       onSaved(latest)
     } catch (refreshError) {
       setError(apiErrorMessage(refreshError, t))
+    }
+  }
+
+  const inviteAccount = async () => {
+    if (!employee || !canInviteAccount || invitingAccountRef.current) return
+    if (!window.confirm(t('employees.inviteConfirm'))) return
+    invitingAccountRef.current = true
+    setInvitingAccount(true)
+    setError(null)
+    setConflictError(null)
+    setValidationError(null)
+    setNotice(null)
+    try {
+      await employeeApi.inviteEmployee(session, employee.employeeId, onUnauthorized)
+      setNotice(t('employees.invitationAccepted'))
+    } catch (requestError) {
+      await handleEmployeeMutationError(requestError)
+    } finally {
+      invitingAccountRef.current = false
+      setInvitingAccount(false)
     }
   }
 
@@ -649,6 +677,16 @@ export function EmployeeDetailsPanel({ employeeId, session, onUnauthorized, onCl
                 <span>{t('employees.status')}</span>
                 <strong>{employee.employment?.statusName || employee.employment?.statusCode || unavailable}</strong>
               </div>
+              {canInviteAccount && <div className="employee-details-actions">
+                <button
+                  className="button button-primary"
+                  type="button"
+                  onClick={() => void inviteAccount()}
+                  disabled={invitingAccount}
+                >
+                  {invitingAccount ? t('employees.inviting') : t('employees.invite')}
+                </button>
+              </div>}
             </div>
             <section className="employee-details-section" aria-labelledby="employee-personal-heading">
               <h3 id="employee-personal-heading">{t('employees.personalInformation')}</h3>

@@ -443,6 +443,7 @@ export type HiringRequisitionResponse = {
   positionCode?: string | null
   employmentTypeId?: number | null
   employmentTypeCode?: string | null
+  workPatternCode?: string | null
   targetStartDate?: string | null
   vacancyCount?: number
   hiredCount?: number

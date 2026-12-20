@@ -56,6 +56,7 @@ function isHiringRequisition(value: unknown): value is HiringRequisitionResponse
     && isOptionalString(value.positionCode)
     && isOptionalInteger(value.employmentTypeId)
     && isOptionalString(value.employmentTypeCode)
+    && isOptionalString(value.workPatternCode)
     && isOptionalString(value.targetStartDate)
     && isOptionalInteger(value.vacancyCount)
     && isOptionalInteger(value.hiredCount)

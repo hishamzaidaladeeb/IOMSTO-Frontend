@@ -6,7 +6,6 @@ import { usePreferences } from '../../preferences'
 import { WorkspaceShell, type WorkspaceNavigationItem } from '../../components/WorkspaceShell'
 import { HrDashboardPage } from '../hr/HrDashboardPage'
 import { VacancyDetailPage, VacanciesPage } from '../recruitment/VacanciesPage'
-import ZipDesignApp from '../../zipDesign/App'
 
 export type UserWorkspaceRole = WorkspaceRole
 
@@ -236,10 +235,6 @@ export function UserRoleWorkspace({ role }: { role: UserWorkspaceRole }) {
   if (session.mustChangePassword) return <Navigate to="/change-password" replace />
   if (!canAccessWorkspace(currentUser, role)) return <Navigate to="/access-denied" replace />
 
-  // The zip design is the primary visual workspace for every verified role.
-  // Backend feature routes remain separately protected in App.tsx.
-  return <ZipDesignApp />
-
   const allPages = pagesForRole(role)
   const guardedHrFeature: Partial<Record<string, ProtectedFeature>> = {
     employees: 'employees',
@@ -337,9 +332,7 @@ export function UserRoleWorkspace({ role }: { role: UserWorkspaceRole }) {
           : active.key === 'jobs'
             ? <VacanciesPage embedded basePath={`${base}/jobs`} />
         : showHrDashboard
-        ? active.key === 'dashboard'
-          ? <ZipDesignApp />
-          : <HrDashboardPage
+        ? <HrDashboardPage
           session={session!}
           onUnauthorized={expireSession}
           canViewReports={featurePermissionDecision(currentUser, 'reports') === 'allowed'}
