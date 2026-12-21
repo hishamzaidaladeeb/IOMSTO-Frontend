@@ -1,0 +1,56 @@
+@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap');
+@import 'tailwindcss';
+
+@theme {
+  --font-sans: 'IBM Plex Sans Arabic', system-ui, sans-serif;
+  --color-ink: #f3f3fc;
+  --color-muted: #aab4cb;
+  --color-line: #252c42;
+  --color-canvas: #0c101e;
+  --color-surface: #111625;
+  --color-raised: #171d30;
+  --color-brand: #bdaaff;
+  --color-primary: #624ce1;
+  --color-night: #080b16;
+  --color-mint: #8ce7bc;
+  --color-gold: #f4cb72;
+  --color-wash: #211d3f;
+  --color-control: #565f7e;
+  --shadow-surface: 0 1px 0 #ffffff05 inset, 0 8px 20px #04061129;
+  --shadow-raised: 0 18px 55px #04061170;
+}
+
+@layer base {
+  body {
+    @apply bg-canvas text-sm leading-relaxed text-ink;
+    background-image: radial-gradient(ellipse 70rem 42rem at 88% 0%, #171831 0%, transparent 74%);
+  }
+  button, select { @apply cursor-pointer; }
+  button:disabled, select:disabled { @apply cursor-not-allowed; }
+  html {
+    color-scheme: dark;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  :where(a, button, input, select, textarea, summary, [role='button'], [role='tab'], [tabindex='0']):focus-visible {
+    outline: 2px solid var(--color-brand);
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      scroll-behavior: auto !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+@keyframes dialog-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}

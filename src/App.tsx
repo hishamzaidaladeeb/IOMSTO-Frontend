@@ -1,1247 +1,655 @@
-import { useMemo, useRef, useState } from 'react'
-import type { FormEvent, ReactElement, ReactNode } from 'react'
-import { Link, NavLink, Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom'
-import { activity, demoProjects, demoRequests, Project, ProjectPriority, ProjectStatus, RequestItem, RequestStatus, TaskItem, TaskStatus } from './data'
-import { AuthApiError, type AuthErrorKind } from './auth/api'
-import { useAuth } from './auth/context'
-import type { AuthSession } from './auth/session'
-import { AccessDeniedPage, SessionVerificationPage } from './auth/AccessDeniedPage'
-import { canAccessWorkspace, featurePermissionDecision, hasRole, roleWorkspaceRoutes, type ProtectedFeature } from './auth/permissions'
-import { usePreferences } from './preferences'
-import type { Key, Lang } from './i18n'
-import type { TeamMember } from './data/repository'
-import { WorkspaceShell, type WorkspaceNavigationItem } from './components/WorkspaceShell'
-import { EmployeesPage } from './features/hr/EmployeesPage'
-import { HiringRequestsPage } from './features/hr/HiringRequestsPage'
-import { JobRequisitionDetailPage, JobRequisitionsPage } from './features/recruitment/JobRequisitionsPage'
-import { VacanciesPage, VacancyDetailPage } from './features/recruitment/VacanciesPage'
-import { UserRoleWorkspace, type UserWorkspaceRole } from './features/workspace/UserRoleWorkspace'
-import { LeaveAttendancePage } from './features/hr/LeaveAttendancePage'
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import RoleDashboard from './RoleDashboard'
+import HrWorkspace from './HrWorkspace'
+import { Avatar, Badge, BusyMark, EmptyMark, Heading, Icon, field, panel, primary, secondary, tabStyle } from './hr-ui'
+import { Filters, Label, Modal, Table, Timeline } from './hr-components'
+import { dateAt, formatDay, isoDay, type Employee, type Entry } from './types/hr'
+import { groups, modules } from './config/ui'
+import { isEmployeeResource } from './services/employees'
+import { actions, canRead, decisionNames, isHR, makeLetter, notice, roles, stages, type Account, type HiringRequest, type Letter, type Notice, type Role, type Stage } from './services/identity'
+import Attendance, { clockDialog } from './Attendance'
+import Projects from './Projects'
+import Services from './Services'
+import { canAct, canConsult, canPay, nextStep, reviewHistory, reviewUnit, units, unitOf, type Service } from './services/transactions'
+import OperationsSettings from './OperationsSettings'
+import { attendanceScope, attendanceStatus, correctionScope, emptyRules, operationAccess, projectTasks, readsProject, type Correction, type Project } from './services/operations'
+import { History, OperationDialog, type Dialog } from './operations-ui'
+import { emptyAppState } from './state/appState'
+import { authApi, employeesApi, requisitionsApi, notificationsApi, hrDashboardApi, type JobRequisitionResponse, type JobRequisitionType } from './api/services'
+import { authTokenStore } from './api/authTokenStore'
+import { apiErrorMessage } from './api/errors'
 
-type IconName = 'grid' | 'folder' | 'users' | 'clipboard' | 'inbox' | 'bar' | 'settings' | 'search' | 'bell' | 'chevron' | 'plus' | 'arrow' | 'calendar' | 'filter' | 'more' | 'clock' | 'check' | 'alert' | 'file' | 'edit' | 'close' | 'menu' | 'sun' | 'download' | 'refresh' | 'moon' | 'eye' | 'eyeOff' | 'logout'
+const readPath = () => location.hash.slice(1) || '/login'
+const emptyHrRecords = (): Record<string, Entry[]> =>
+  Object.fromEntries([...Object.keys(modules), 'attendance'].map(key => [key, []]))
+function directoryDepartment(path:string){
+  if(!path.startsWith('/directory/'))return ''
+  try{return decodeURIComponent(path.split('/')[2])}catch{return ''}
+}
+const mailPath = (l:Letter) => `/${l.kind}/${l.id}`
+const errorText = (e:unknown) => e instanceof Error?e.message:'تعذّر إتمام العملية. حاول مرة أخرى.'
+const soft = 'bg-[#153331] text-[#92ebc5]'
+const errorStyle = 'rounded-xl border border-[#603346] bg-[#35202d] p-3 text-[#ffa8b6]'
+const routeNames:Record<string,string> = {...Object.fromEntries(groups.flatMap(g=>g.items.map(([key,label])=>[key,label]))),orgUnits:modules.orgUnits.title,dashboard:'لوحة العمل',requests:'طلبات التوظيف',inbox:'مهامي',directory:'دليل الموظفين',reports:'التقارير',profile:'الملف الوظيفي',request:'تفاصيل الطلب',notifications:'الإشعارات',password:'تغيير كلمة المرور',system:'حالات الواجهة'}
+routeNames.projects = 'إدارة المشاريع'
+Object.assign(routeNames,units)
+routeNames['module-settings'] = 'إعدادات الوحدات'
+routeNames['access-history'] = 'سجل تغييرات الإتاحة'
+routeNames['activation-status'] = 'متابعة تفعيل الحسابات'
+routeNames.decisions = 'سجل القرارات'
+const legacyGroups = [
+  {title:'إدارة الموظفين',items:groups[1].items.slice(1)},
+  {title:'التوظيف والاستقطاب',items:[groups[4].items[0],...groups[2].items.slice(1)]},
+  {title:'العمليات والتقارير',items:groups[3].items.filter(([key])=>key!=='attendance')},
+  {title:'واجهات إضافية',items:groups[4].items.slice(1)},
+]
 
-function Icon({ name, size = 20 }: { name: IconName; size?: number }) {
-  const common = { width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, 'aria-hidden': true }
-  const paths: Record<IconName, ReactElement> = {
-    grid: <><rect x="3" y="3" width="7" height="7" rx="1" /><rect x="14" y="3" width="7" height="7" rx="1" /><rect x="3" y="14" width="7" height="7" rx="1" /><rect x="14" y="14" width="7" height="7" rx="1" /></>,
-    folder: <><path d="M3 6.8A1.8 1.8 0 0 1 4.8 5h5l2 2h7.4A1.8 1.8 0 0 1 21 8.8v8.4a1.8 1.8 0 0 1-1.8 1.8H4.8A1.8 1.8 0 0 1 3 17.2V6.8Z" /><path d="M3 10h18" /></>,
-    users: <><path d="M16 21v-1.8a3.7 3.7 0 0 0-3.7-3.7H6.7A3.7 3.7 0 0 0 3 19.2V21" /><circle cx="9.5" cy="7.5" r="3.5" /><path d="M16.4 11a3.5 3.5 0 0 0 0-7M21 21v-1.8a3.7 3.7 0 0 0-2.7-3.6" /></>,
-    clipboard: <><rect x="5" y="4" width="14" height="17" rx="2" /><path d="M9 4V3h6v1M8 9h8M8 13h6M8 17h4" /></>,
-    inbox: <><path d="M4 4h16v16H4z" /><path d="M4 14h4l1.5 2h5L16 14h4M8 8h8" /></>,
-    bar: <><path d="M4 19V9M10 19V5M16 19v-7M22 19V3" /></>,
-    settings: <><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-1.8 1.8-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.6V21h-2.5v-.1a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1-1.8-1.8.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.6-1H6v-2.5h.1a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9l-.1-.1 1.8-1.8.1.1a1.7 1.7 0 0 0 1.9.3 1.7 1.7 0 0 0 1-1.6V6h2.5v.1a1.7 1.7 0 0 0 1 1.6 1.7 1.7 0 0 0 1.9-.3l.1-.1 1.8 1.8-.1.1a1.7 1.7 0 0 0-.3 1.9 1.7 1.7 0 0 0 1.6 1h.1v2.5h-.1a1.7 1.7 0 0 0-1.6 1Z" /></>,
-    search: <><circle cx="11" cy="11" r="6.7" /><path d="m16 16 4.5 4.5" /></>,
-    bell: <><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" /></>,
-    chevron: <path d="m8 10 4 4 4-4" />,
-    plus: <><path d="M12 5v14M5 12h14" /></>,
-    arrow: <><path d="M5 12h14M13 6l6 6-6 6" /></>,
-    calendar: <><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M16 3v4M8 3v4M3 10h18" /></>,
-    filter: <><path d="M4 6h16M7 12h10M10 18h4" /></>,
-    more: <><circle cx="5" cy="12" r="1" fill="currentColor" stroke="none" /><circle cx="12" cy="12" r="1" fill="currentColor" stroke="none" /><circle cx="19" cy="12" r="1" fill="currentColor" stroke="none" /></>,
-    clock: <><circle cx="12" cy="12" r="8.5" /><path d="M12 7v5l3.5 2" /></>,
-    check: <path d="m5 12 4.2 4.2L19 6.5" />,
-    alert: <><path d="M10.2 4.5 3.5 17a2 2 0 0 0 1.8 3h13.4a2 2 0 0 0 1.8-3L13.8 4.5a2 2 0 0 0-3.6 0Z" /><path d="M12 9v4M12 16.5v.1" /></>,
-    file: <><path d="M6 3h8l4 4v14H6z" /><path d="M14 3v5h5M9 13h6M9 17h5" /></>,
-    edit: <><path d="m4 16-.8 4.8L8 20l10.8-10.8a2.1 2.1 0 0 0-3-3L5 17" /><path d="m14.5 7.5 2 2" /></>,
-    close: <><path d="m6 6 12 12M18 6 6 18" /></>,
-    menu: <><path d="M4 7h16M4 12h16M4 17h16" /></>,
-    sun: <><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></>,
-    download: <><path d="M12 3v12M7 10l5 5 5-5M4 20h16" /></>,
-    moon: <path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z" />,
-    refresh: <><path d="M20 11a8 8 0 0 0-14.7-4L3 10M3 5v5h5M4 13a8 8 0 0 0 14.7 4L21 14M21 19v-5h-5" /></>,
-    eye: <><path d="M2.5 12s3.2-6 9.5-6 9.5 6 9.5 6-3.2 6-9.5 6-9.5-6-9.5-6Z" /><circle cx="12" cy="12" r="2.5" /></>,
-    eyeOff: <><path d="m3 3 18 18M10.6 6.2A10.7 10.7 0 0 1 12 6c6.3 0 9.5 6 9.5 6a15 15 0 0 1-3.2 3.8M6.2 6.2C3.8 7.7 2.5 12 2.5 12s3.2 6 9.5 6c.9 0 1.8-.2 2.6-.4" /><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2" /></>,
-    logout: <><path d="M10 17l5-5-5-5M15 12H3" /><path d="M12 3h6a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-6" /></>,
+function Logo(){return <span className="flex items-center gap-3"><span className="grid size-11 shrink-0 place-items-center rounded-[13px] border border-brand/50 bg-linear-to-br from-[#8871ff] to-[#5941d0] text-white shadow-[0_4px_18px_#7d60ff40]"><Icon name="layers" size={23}/></span><span><strong dir="ltr" className="block text-left text-xl leading-none font-bold tracking-[.15em]">IOMSTO</strong><span className="mt-1 block text-muted">مساحة العمل المؤسسية</span></span></span>}
+function Empty({children}:{children:ReactNode}){return <div className={`${panel} grid min-h-40 justify-items-center gap-3 p-7 text-center text-muted`}><EmptyMark/>{children}</div>}
+function Data({items}:{items:[string,string][]}){return <dl className={`${panel} grid gap-3 p-4 sm:grid-cols-2 sm:p-5`}>{items.map(([label,value])=><div key={label} className="min-w-0 rounded-xl bg-canvas px-4 py-3"><dt className="text-muted">{label}</dt><dd className="mt-1 font-semibold wrap-anywhere"><bdi>{value||'—'}</bdi></dd></div>)}</dl>}
+function PasswordFields({change=false}:{change?:boolean}){return <>
+  {change&&<Label name="كلمة المرور الحالية"><input required name="current" dir="ltr" type="password" autoComplete="current-password" className={field}/></Label>}
+  <Label name="كلمة المرور الجديدة"><input required name="password" dir="ltr" type="password" minLength={8} autoComplete="new-password" className={field}/></Label>
+  <Label name="تأكيد كلمة المرور"><input required name="confirm" dir="ltr" type="password" minLength={8} autoComplete="new-password" className={field}/></Label>
+  <p className="text-muted">استخدم ثمانية أحرف على الأقل، ولا تستخدم كلمة مرور حقيقية في هذه التجربة.</p>
+</>}
+function Form({submit,action,children,buttonClass=primary,layout,buttonIcon}:{submit:(data:FormData)=>Promise<void>;action:string;children?:ReactNode;buttonClass?:string;layout?:string;buttonIcon?:string}){
+  const [busy,setBusy]=useState(false), [error,setError]=useState('')
+  async function send(e:FormEvent<HTMLFormElement>){
+    e.preventDefault();if(busy)return
+    const data=new FormData(e.currentTarget)
+    setBusy(true);setError('')
+    try{await submit(data)}catch(e){setError(errorText(e))}finally{setBusy(false)}
   }
-  return <svg {...common}>{paths[name]}</svg>
+  return <form className="space-y-3.5" onSubmit={send} aria-busy={busy}><fieldset disabled={busy} className={`min-w-0 ${layout??'space-y-3.5'}`}>{children}<button className={buttonClass}>{busy&&<BusyMark/>}{busy?'جارٍ التنفيذ…':action}{!busy&&buttonIcon&&<Icon name={buttonIcon} size={18}/>}</button></fieldset>{busy&&<p role="status" className="text-muted">جارٍ إرسال العملية إلى Backend…</p>}{error&&<p role="alert" className={`${errorStyle} flex items-start gap-2`}><Icon name="alert" size={18} className="mt-0.5"/>{error}</p>}</form>
+}
+const val=(data:FormData,key:string)=>String(data.get(key)??'')
+const isJobRequisitionType=(value:string):value is JobRequisitionType=>value==='INTERNAL'||value==='RECRUITMENT'
+function newPassword(data:FormData){
+  const value=val(data,'password')
+  if(value.length<8||value!==val(data,'confirm'))throw Error('تأكد من تطابق كلمتي المرور وأن الطول ثمانية أحرف على الأقل.')
+  return value
+}
+const authAreas = [['users','الموارد البشرية'],['file','الرواتب'],['briefcase','المشاريع']]
+const authInput = 'min-h-[50px] w-full min-w-0 rounded-xl border border-[#4c5572] bg-surface px-3.5 text-sm text-[#f2f2fb] placeholder:text-[#aab4cb] hover:border-[#a595ff] focus:border-[#a595ff] focus-visible:outline-[#a595ff]'
+const authButton = 'inline-flex min-h-[50px] w-full items-center justify-between gap-2 rounded-xl bg-[#6450db] px-4 text-base font-semibold text-white transition-colors hover:bg-[#5540c8] focus-visible:outline-[#6450db] disabled:bg-[#25283a] disabled:text-[#aab4cb]'
+
+function AuthArtwork(){
+  const uid=useId()
+  return <svg aria-hidden="true" viewBox="0 0 560 350" className="mx-auto block h-full w-full max-w-[555px]" fill="none">
+    <defs>
+      <pattern id={`${uid}-dots`} width="16" height="16" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1" fill="#c4b8ff" opacity=".28"/></pattern>
+      <radialGradient id={`${uid}-fade`}><stop offset=".22" stopColor="white"/><stop offset="1" stopColor="white" stopOpacity="0"/></radialGradient>
+      <mask id={`${uid}-mask`}><ellipse cx="284" cy="175" rx="282" ry="175" fill={`url(#${uid}-fade)`}/></mask>
+      <linearGradient id={`${uid}-edge`} x1="130" y1="40" x2="435" y2="310" gradientUnits="userSpaceOnUse"><stop stopColor="#e2d7ff"/><stop offset=".48" stopColor="#9983ff"/><stop offset="1" stopColor="#4d3a92"/></linearGradient>
+      <linearGradient id={`${uid}-fill`} x1="136" y1="40" x2="428" y2="302" gradientUnits="userSpaceOnUse"><stop stopColor="#966fff" stopOpacity=".28"/><stop offset="1" stopColor="#3c2b76" stopOpacity=".07"/></linearGradient>
+    </defs>
+    <g mask={`url(#${uid}-mask)`}><rect width="560" height="350" fill={`url(#${uid}-dots)`}/><path d="M20 175H540M280 8v334M73 281 493 63M79 66l404 219" stroke="#9384ca" strokeOpacity=".35" strokeDasharray="3 8"/></g>
+    <g strokeLinejoin="round">
+      {[94,72,50,28,6].map((offset,i)=><g key={offset} transform={`translate(0 ${offset})`}>
+        <path d="M115 117 264 35a29 29 0 0 1 28 0l151 82a15 15 0 0 1 0 26l-151 83a29 29 0 0 1-28 0l-149-83a15 15 0 0 1 0-26Z" fill={`url(#${uid}-fill)`} stroke={`url(#${uid}-edge)`} strokeOpacity={.37+i*.13}/>
+      </g>)}
+      <path d="m205 134 71-39 72 39-72 40-71-40Z" fill="#a58aff" fillOpacity=".16" stroke="#b9a2ff" strokeOpacity=".65"/>
+      <path d="m250 134 26-14 27 14-27 15-26-15Z" fill="#b596ff" stroke="#e2d3ff"/>
+      <path d="M103 134v88m175-83v73m173-78v88m-173 12v85" stroke="#a294ff" strokeOpacity=".6" strokeDasharray="3 6"/>
+      <circle cx="103" cy="134" r="3.2" fill="#d9c9ff"/><circle cx="451" cy="134" r="3.2" fill="#d9c9ff"/><circle cx="278" cy="233" r="3.2" fill="#d9c9ff"/><circle cx="278" cy="325" r="2.5" fill="#a38cff"/>
+      <path d="M61 134h29m376 0h32m-228 191h-29m44 0h29" stroke="#a38cff" strokeOpacity=".48"/>
+    </g>
+  </svg>
+}
+function AuthIdentity(){
+  return <aside className="relative isolate flex min-w-0 flex-col overflow-hidden rounded-[22px] border border-[#342d54] bg-[#10122b] px-5 py-4 text-white shadow-raised sm:px-8 lg:rounded-[28px] lg:px-9 lg:py-8 xl:px-12">
+    <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10 bg-[radial-gradient(ellipse_at_22%_48%,#382965_0%,transparent_72%)]"/>
+    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
+      <Logo/>
+      <span className="inline-flex items-center gap-2 rounded-full border border-[#7266a2] px-3 py-1 font-medium text-[#dfe1f4] lg:hidden"><span className="size-1.5 rounded-full bg-[#7ceab8]"/>بوابة IOMSTO</span>
+      <span lang="en" dir="ltr" className="hidden items-center gap-2 tracking-[.14em] text-[#b8c0da] xl:inline-flex"><span className="size-1.5 rounded-full bg-[#7ceab8]"/>WORKSPACE</span>
+    </div>
+    <div className="my-auto hidden pt-12 pb-6 lg:block">
+      <p className="inline-flex items-center gap-2.5 rounded-full border border-brand/30 bg-wash px-3.5 py-1.5 font-semibold text-[#e6dfff]"><span className="size-2 rounded-full bg-mint"/>نظام إدارة الموارد والعمليات</p>
+      <h2 className="mt-4 text-[clamp(2.45rem,3.9vw,4.25rem)] leading-[1.15] font-bold">كل ما تحتاجه للعمل،<br/><span className="text-[#b7a6ff]">في مكان واحد.</span></h2>
+      <p className="mt-4 max-w-[35ch] text-base leading-relaxed text-[#b8c0da]">شؤون الموظفين والرواتب والمشاريع، في مساحة عمل مخصّصة لدورك.</p>
+      <div className="mt-2 h-[clamp(12rem,22vw,22rem)]"><AuthArtwork/></div>
+    </div>
+    <ul className="hidden grid-cols-3 gap-2 border-t border-[#37335d] pt-5 text-[#dfe1f4] lg:grid">{authAreas.map(([icon,label],i)=><li key={label} className="flex flex-wrap items-center gap-2 rounded-xl border border-[#37335d] bg-night/50 px-3 py-2.5"><Icon name={icon} size={17} className={['text-brand','text-gold','text-mint'][i]}/>{label}</li>)}</ul>
+  </aside>
 }
 
-function StatusBadge({ status }: { status: ProjectStatus | string }) {
-  const { tv } = usePreferences()
-  const tone = status === 'قيد التنفيذ' || status === 'منجز' || status === 'مقبول' ? 'success' : status === 'متوقف مؤقتًا' || status === 'متأخر' || status === 'بانتظار المراجعة' || status === 'معاد للتعديل' ? 'warning' : status === 'مكتمل' ? 'info' : 'neutral'
-  return <span className={`badge badge-${tone}`}><span className="badge-dot" />{tv(status)}</span>
-}
-
-function ProgressBar({ value }: { value: number }) {
-  return <div className="progress-wrap" aria-label={`نسبة الإنجاز ${value}%`}><div className="progress-track"><div className="progress-fill" style={{ width: `${value}%` }} /></div><span>{value}%</span></div>
-}
-
-function Avatar({ initials, color = 'teal' }: { initials: string; color?: string }) {
-  return <span className={`avatar avatar-${color}`}>{initials}</span>
-}
-
-function Layout({ children, pendingRequests }: { children: ReactNode; pendingRequests: number }) {
-  const [mobileNav, setMobileNav] = useState(false)
-  const [showNotifications, setShowNotifications] = useState(false)
-  const [toast, setToast] = useState<string | null>(null)
-  const navigate = useNavigate()
-  const location = useLocation()
-  const { signOut } = useAuth()
-  const { t, lang, theme, setLang, setTheme } = usePreferences()
-  const historyIndex = window.history.state?.idx
-  const navItems = [
-    { to: '/', label: t('nav.dashboard'), icon: 'grid' as IconName, end: true },
-    { to: '/projects', label: t('nav.projects'), icon: 'folder' as IconName },
-    { to: '/people', label: t('nav.people'), icon: 'users' as IconName },
-    { to: '/recruitment', label: t('nav.recruitment'), icon: 'inbox' as IconName },
-    { to: '/vacancies', label: t('nav.vacancies'), icon: 'folder' as IconName },
-    { to: '/tasks', label: t('nav.tasks'), icon: 'clipboard' as IconName },
-    { to: '/requests', label: t('nav.requests'), icon: 'inbox' as IconName },
-    { to: '/reports', label: t('nav.reports'), icon: 'bar' as IconName },
-  ]
-
-  return <div className="app-shell">
-    <aside className={`sidebar ${mobileNav ? 'sidebar-open' : ''}`} aria-label="التنقل الرئيسي">
-      <div className="brand-lockup">
-        <div className="brand-mark"><span>I</span><i /></div>
-        <div><strong>IOMSTO</strong><small>Operations workspace</small></div>
-        <button className="icon-button mobile-close" onClick={() => setMobileNav(false)} aria-label="إغلاق القائمة"><Icon name="close" /></button>
-      </div>
-      <div className="workspace-switcher"><div className="workspace-icon">م</div><div><span>{t('workspace.label')}</span><strong>فريق التقنية</strong></div><Icon name="chevron" size={16} /></div>
-      <nav className="nav-stack">
-        <span className="nav-label">{t('nav.sectionMain')}</span>
-        {navItems.map((item) => <NavLink key={item.to} to={item.to} end={item.end} onClick={() => setMobileNav(false)} className={({ isActive }) => `nav-item ${isActive ? 'nav-item-active' : ''}`}><Icon name={item.icon} /><span>{item.label}</span>{item.to === '/requests' && pendingRequests > 0 && <em>{fmtNum(pendingRequests)}</em>}</NavLink>)}
-        <span className="nav-label nav-label-spaced">{t('nav.sectionAdmin')}</span>
-        <button className="nav-item nav-button" disabled title="غير متاح في هذه المعاينة"><Icon name="settings" /><span>{t('nav.settings')}</span><span className="nav-soon">{t('nav.soon')}</span></button>
-      </nav>
-      <div className="sidebar-bottom">
-        <div className="help-card"><span className="help-spark">✦</span><strong>تحتاج إلى مساعدة؟</strong><span>راجع دليل التشغيل الداخلي</span><button disabled title="غير متاح في هذه المعاينة">الدليل قريبًا</button></div>
-        <div className="profile-mini"><Avatar initials="IO" color="teal" /><div><strong>{t('auth.sessionActive')}</strong></div><button className="icon-button" onClick={() => { signOut(); navigate('/login', { replace: true }) }} aria-label={t('auth.signOut')} title={t('auth.signOut')}><Icon name="logout" size={17} /></button></div>
-      </div>
-    </aside>
-    {mobileNav && <button className="mobile-scrim" onClick={() => setMobileNav(false)} aria-label="إغلاق القائمة" />}
-    <main className="main-shell">
-      <header className="topbar">
-        <div className="topbar-start">{location.pathname === '/' && <button className="icon-button dashboard-back-button" onClick={() => typeof historyIndex === 'number' && historyIndex > 1 ? navigate(-1) : navigate('/projects')} aria-label={t('dash.back')} title={t('dash.back')}><Icon name="arrow" /></button>}<button className="icon-button mobile-menu" onClick={() => setMobileNav(true)} aria-label="فتح القائمة"><Icon name="menu" /></button><div className="breadcrumb"><span>{t('breadcrumb.home')}</span><Icon name="chevron" size={14} /><strong><RoutesBreadcrumb /></strong></div></div>
-        <div className="topbar-actions">
-          {location.pathname !== '/people' && !location.pathname.startsWith('/recruitment') && <span className="demo-pill"><span /> {t('topbar.demo')}</span>}
-          <button className="lang-switch" data-testid="lang-toggle" onClick={() => setLang(lang === 'ar' ? 'en' : 'ar')}>{t('topbar.language')}</button><button className="icon-button" data-testid="theme-toggle" aria-label={t('topbar.theme')} title={t('topbar.theme')} aria-pressed={theme === 'dark'} onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}><Icon name={theme === 'dark' ? 'sun' : 'moon'} /></button>
-          <div className="notification-wrap"><button className="icon-button has-notice" aria-label={t('dash.notificationsTitle')} aria-expanded={showNotifications} aria-controls="notification-popover" onClick={() => setShowNotifications(!showNotifications)}><Icon name="bell" /><span /></button>{showNotifications && <div className="notification-popover" id="notification-popover" role="region" aria-label={t('dash.notificationsTitle')}><div className="popover-head"><strong>{t('dash.notificationsTitle')}</strong><button onClick={() => setShowNotifications(false)} aria-label={t('dash.dismissNotifications')}><Icon name="close" size={17} /></button></div><p className="popover-demo-note">{t('dash.notificationsPreviewNote')}</p><div className="popover-item"><span className="notice-icon notice-amber"><Icon name="alert" size={16} /></span><div><strong>{t('dash.sampleApprovalNotification')}</strong><small>{t('dash.sampleNotification')}</small></div></div><div className="popover-item"><span className="notice-icon notice-teal"><Icon name="check" size={16} /></span><div><strong>{t('dash.sampleTaskNotification')}</strong><small>{t('dash.activityReportTime')}</small></div></div><button className="popover-link" onClick={() => { setShowNotifications(false); navigate('/requests') }}>{t('nav.requests')}</button></div>}</div>
-          <button type="button" className="button button-ghost logout-button" onClick={() => { signOut(); navigate('/login', { replace: true }) }}><Icon name="logout" size={17} />{t('auth.signOut')}</button>
-          <div className="topbar-user"><Avatar initials="IO" color="teal" /><div><strong>{t('auth.sessionActive')}</strong></div></div>
-        </div>
+function Auth({path,users,letters,signIn,reset,redeem,go,loginEmail,setLoginEmail,message}:{path:string;users:Account[];letters:Letter[];signIn:(a:Account)=>void;reset:(email:string)=>Letter|undefined;redeem:(l:Letter,password:string)=>void;go:(p:string)=>void;loginEmail:string;setLoginEmail:(e:string)=>void;message:string}){
+  const [sent,setSent]=useState<{letter?:Letter}|null>(null)
+  const [password,setPassword]=useState('')
+  const [reveal,setReveal]=useState(false)
+  async function authenticate(userName:string,enteredPassword:string){
+    const login = await authApi.login({userName:userName.trim(),password:enteredPassword})
+    authTokenStore.set(login.accessToken)
+    const me = await authApi.me()
+    const rolePriority: Role[] = [
+      'SystemAdmin','HrManager','HrOfficer','ExecutiveApprover','DepartmentHead',
+      'FinanceManager','ProjectManager','TeamLead','Employee',
+    ]
+    const role = rolePriority.find(candidate => me.roles.includes(candidate))
+    if(!role) throw Error('تم تسجيل الدخول، لكن دور الحساب غير مدعوم في واجهة العرض.')
+    signIn({
+      id:me.userId,
+      role,
+      name:me.fullName?.trim()||me.username,
+      email:me.username,
+      employeeId:me.employeeId ? String(me.employeeId) : '',
+      departmentId:me.accessScope?.departments?.[0]?.departmentId,
+      departmentName:me.accessScope?.departments?.[0]?.departmentName,
+      permissions:me.permissions,
+    })
+  }
+  const [kind,token]=path.split('/').slice(1)
+  const link=kind==='activate'||kind==='reset'
+  const letter=letters.find(l=>l.id===token&&l.kind===kind&&!l.used&&l.expires>Date.now())
+  const forgot=kind==='forgot'
+  const titles=forgot?['استعادة كلمة المرور','أدخل البريد الإلكتروني لحساب العرض.']:link?[kind==='activate'?'تفعيل حساب الموظف':'إعادة تعيين كلمة المرور','عيّن كلمة مرور خاصة بهذه الجلسة.']:['تسجيل الدخول','أدخل بيانات حسابك للوصول إلى مساحة العمل الخاصة بك.']
+  return <main className="min-h-dvh bg-[#090c17] p-3 text-[#f2f2fb] sm:p-5 lg:grid lg:grid-cols-[minmax(0,44fr)_minmax(0,56fr)] lg:gap-4">
+    <AuthIdentity/>
+    <div className="flex min-w-0 flex-col px-3 sm:px-8 lg:px-9">
+    <div className="hidden min-h-14 justify-end pt-2 lg:flex"><span className="inline-flex h-fit items-center gap-2 rounded-full border border-[#303754] bg-surface px-3 py-1 font-semibold text-[#c5baff]"><span className="size-1.5 rounded-full bg-[#6ce0ae]"/>بوابة IOMSTO</span></div>
+    <section aria-labelledby="auth-title" className="mx-auto my-auto w-full max-w-[450px] space-y-6 py-8 sm:py-10">
+      <header className="space-y-2.5">
+        <span className="inline-flex items-center gap-2 font-semibold text-[#c5baff]"><span className="grid size-8 place-items-center rounded-lg bg-[#242048]"><Icon name="shield" size={17}/></span>بوابة الموظفين</span>
+        <h1 id="auth-title" className="text-[clamp(2rem,4vw,3.25rem)] leading-tight font-bold">{titles[0]}</h1>
+        <p className="text-base text-[#aab4cb]">{titles[1]}</p>
       </header>
-      <div className="content-area">{children}</div>
-    </main>
-    {location.pathname === '/' && <div className="dashboard-scroll-controls">
-      <button className="icon-button dashboard-scroll-button dashboard-scroll-to-top" onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })} aria-label={t('dash.scrollToTop')} title={t('dash.scrollToTop')}><Icon name="arrow" /></button>
-      <button className="icon-button dashboard-scroll-button dashboard-scroll-to-bottom" onClick={() => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'smooth' })} aria-label={t('dash.scrollToBottom')} title={t('dash.scrollToBottom')}><Icon name="arrow" /></button>
-    </div>}
-    {toast && <div className="toast" role="status"><span className="toast-check"><Icon name="check" size={16} /></span>{toast}<button onClick={() => setToast(null)} aria-label="إغلاق الرسالة"><Icon name="close" size={15} /></button></div>}
-  </div>
-}
-
-function RoutesBreadcrumb() {
-  const { t } = usePreferences()
-  const { pathname } = useLocation()
-  if (pathname.startsWith('/projects/')) return <>{t('breadcrumb.projectDetail')}</>
-  if (pathname.startsWith('/recruitment/')) return <>{t('recruitment.details')}</>
-  if (pathname === '/recruitment') return <>{t('nav.recruitment')}</>
-  if (pathname === '/projects') return <>{t('breadcrumb.projects')}</>
-  if (pathname === '/people') return <>{t('breadcrumb.people')}</>
-  if (pathname === '/tasks') return <>{t('breadcrumb.tasks')}</>
-  if (pathname === '/requests') return <>{t('breadcrumb.requests')}</>
-  if (pathname === '/reports') return <>{t('breadcrumb.reports')}</>
-  if (pathname === '/vacancies' || pathname.startsWith('/vacancies/')) return <>{t('nav.vacancies')}</>
-  return <>{t('breadcrumb.dashboard')}</>
-}
-
-function PageHeader({ eyebrow, title, description, action }: { eyebrow?: string; title: string; description?: string; action?: ReactNode }) {
-  return <div className="page-header"><div><div className="eyebrow">{eyebrow || 'IOMSTO / مساحة التشغيل'}</div><h1>{title}</h1>{description && <p>{description}</p>}</div>{action && <div className="page-header-action">{action}</div>}</div>
-}
-
-function MetricCard({ label, value, change, note, icon, tone }: { label: string; value: string; change?: string; note: string; icon: IconName; tone: string }) {
-  return <div className="metric-card"><div className={`metric-icon metric-${tone}`}><Icon name={icon} size={21} /></div><div className="metric-main"><span>{label}</span><strong>{value}</strong><small><b className={change?.startsWith('-') ? 'negative' : ''}>{change}</b> {note}</small></div></div>
-}
-
-function Dashboard({ projects, tasks, requests, people }: { projects: Project[]; tasks: TaskItem[]; requests: RequestItem[]; people: TeamMember[] }) {
-  const navigate = useNavigate()
-  const { t, tv } = usePreferences()
-  const [noticeOpen, setNoticeOpen] = useState(true)
-  const inProgressProjects = projects.filter((project) => project.status === 'قيد التنفيذ')
-  const incompleteProjects = projects.filter((project) => project.status !== 'مكتمل')
-  const inProgressTasks = tasks.filter((task) => task.status === 'قيد التنفيذ')
-  const openTasks = tasks.filter((task) => task.status !== 'منجز')
-  const pendingRequests = requests.filter((r) => r.status === 'بانتظار المراجعة').length
-  const waitingRequests = requests.filter((request) => request.status === 'بانتظار المراجعة').slice(0, 3)
-  const actionableTasks = openTasks.slice(0, 4)
-  const projectStatuses: ProjectStatus[] = ['قيد التنفيذ', 'مخطط', 'متوقف مؤقتًا', 'مكتمل']
-  const projectStatusCounts = projectStatuses.map((status) => ({
-    status,
-    count: projects.filter((project) => project.status === status).length,
-  }))
-  const projectCountScale = Math.max(projects.length, 1)
-  const activityText: Record<(typeof activity)[number]['type'], { title: string; detail: string; time: string }> = {
-    approval: { title: t('dash.activityApprovalTitle'), detail: t('dash.activityApprovalDetail'), time: t('dash.activityApprovalTime') },
-    task: { title: t('dash.activityTaskTitle'), detail: t('dash.activityTaskDetail'), time: t('dash.activityTaskTime') },
-    risk: { title: t('dash.activityRiskTitle'), detail: t('dash.activityRiskDetail'), time: t('dash.activityRiskTime') },
-    report: { title: t('dash.activityReportTitle'), detail: t('dash.activityReportDetail'), time: t('dash.activityReportTime') },
-  }
-
-  return <div className="page dashboard-page">
-    <PageHeader eyebrow={t('dash.eyebrow')} title={t('dash.greeting')} description={t('dash.summary', { n: fmtNum(pendingRequests) })} action={<button className="button button-primary" onClick={() => navigate('/projects?new=1')}><Icon name="plus" size={18} /> {t('action.newProject')}</button>} />
-    {noticeOpen && <div className="notice-banner" role="note"><div className="notice-banner-icon"><Icon name="alert" size={19} /></div><div><strong>{t('dash.permissionWarningTitle')}</strong><span>{t('dash.permissionWarning')}</span></div><button className="icon-button" onClick={() => setNoticeOpen(false)} aria-label={t('dash.dismissWarning')}><Icon name="close" size={17} /></button></div>}
-    <section className="metric-grid" aria-label={t('dash.metrics')}>
-      <MetricCard label={t('metric.projectsInProgress')} value={fmtNum(inProgressProjects.length)} note={t('dash.previewMetric')} icon="folder" tone="teal" />
-      <MetricCard label={t('metric.tasksInProgress')} value={fmtNum(inProgressTasks.length)} note={t('dash.previewMetric')} icon="clipboard" tone="violet" />
-      <MetricCard label={t('metric.teamMembers')} value={fmtNum(people.length)} note={t('dash.previewMetric')} icon="users" tone="blue" />
-      <MetricCard label={t('metric.requestsWaiting')} value={fmtNum(pendingRequests)} note={t('dash.previewMetric')} icon="inbox" tone="amber" />
-    </section>
-    <div className="dashboard-grid dashboard-admin-grid">
-      <section className="surface chart-card" aria-labelledby="dashboard-project-status-title">
-        <div className="section-head"><div><span className="section-kicker">{t('dash.portfolio')}</span><h2 id="dashboard-project-status-title">{t('dash.projectStatus')}</h2></div><span className="ghost-label">{t('common.demoData')}</span></div>
-        {projects.length === 0
-          ? <p className="dashboard-empty">{t('dash.noProjects')}</p>
-          : <div className="dashboard-status-list">{projectStatusCounts.map(({ status, count }, index) => {
-            const percentage = Math.round((count / projectCountScale) * 100)
-            return <div className="dashboard-status-item" key={status}>
-              <div className="dashboard-status-heading"><span>{tv(status)}</span><strong>{fmtNum(count)}</strong></div>
-              <div className={`dashboard-status-track dashboard-status-track-${index}`} role="progressbar" aria-label={t('dash.projectStatusBar', { status: tv(status), count: fmtNum(count) })} aria-valuemin={0} aria-valuemax={projectCountScale} aria-valuenow={count}>
-                <span style={{ width: `${percentage}%` }} />
-              </div>
+      {message&&<p role="status" className={`rounded-lg p-3 ${soft}`}>{message}</p>}
+      {link?(letter?<Form action={kind==='activate'?'تفعيل الحساب':'حفظ كلمة المرور'} submit={async d=>redeem(letter,newPassword(d))}><p className="text-muted"><bdi>{letter.email}</bdi></p><PasswordFields/></Form>:<p role="alert" className={errorStyle}>الرابط غير صالح أو منتهي أو استُخدم بالفعل. الروابط تعمل داخل الجلسة التي أُنشئت فيها فقط.</p>):forgot?<><Form action="طلب رابط إعادة التعيين" submit={async d=>setSent({letter:reset(val(d,'email'))})}><Label name="البريد الإلكتروني"><input className={field} required type="email" name="email" dir="ltr" autoComplete="email" defaultValue={loginEmail}/></Label></Form>{sent&&<div role="status" className={`space-y-2 rounded-lg p-3 ${soft}`}><p>إذا كان الحساب مفعّلًا، يظهر رابط الاستعادة هنا في حالة الدعوة من Backend. لم يُرسل بريد فعلي.</p>{sent.letter&&<a className={secondary} href={`#${mailPath(sent.letter)}`}>فتح رابط إعادة التعيين</a>}</div>}</>:<>
+        <Form action="تسجيل الدخول" buttonIcon="arrow" buttonClass={authButton} layout="space-y-4" submit={async d=>authenticate(val(d,'userName'),val(d,'password'))}>
+          <Label name="اسم المستخدم"><input value={loginEmail} onChange={e=>setLoginEmail(e.target.value)} className={authInput} placeholder="اسم المستخدم" required type="text" name="userName" autoComplete="username" autoCapitalize="none" spellCheck={false} dir="ltr"/></Label>
+          <div>
+            <div className="flex flex-wrap items-center justify-between gap-x-3">
+              <label htmlFor="login-password" className="font-semibold">كلمة المرور</label>
+              <button type="button" className="min-h-11 rounded-md px-1 font-semibold text-[#c5baff] underline decoration-[#8171dc] underline-offset-4 hover:decoration-current" onClick={()=>go('/forgot')}>نسيت كلمة المرور؟</button>
             </div>
-          })}</div>}
-        <Link className="dashboard-card-link" to="/reports">{t('dash.derivedReports')} <Icon name="arrow" size={15} /></Link>
-      </section>
-      <section className="surface activity-card" aria-labelledby="dashboard-approvals-title">
-        <div className="section-head"><div><span className="section-kicker">{t('dash.needsAction')}</span><h2 id="dashboard-approvals-title">{t('dash.pendingApprovals')}</h2></div><Link className="dashboard-card-link" to="/requests">{t('dash.viewAll')} <Icon name="arrow" size={15} /></Link></div>
-        <p className="dashboard-data-note">{t('dash.previewOnly')}</p>
-        {waitingRequests.length === 0
-          ? <p className="dashboard-empty">{t('dash.noPendingApprovals')}</p>
-          : <div className="dashboard-queue">{waitingRequests.map((request) => <Link className="dashboard-queue-item" key={request.id} to="/requests" aria-label={t('dash.openRequest', { id: request.id })}>
-            <span className="dashboard-queue-marker"><Icon name="inbox" size={16} /></span>
-            <span className="dashboard-queue-content"><strong>{request.title}</strong><small>{request.id} · {request.requester} · {request.projectCode}</small></span>
-            <StatusBadge status={request.status} />
-          </Link>)}</div>}
-      </section>
-    </div>
-    <div className="dashboard-grid dashboard-admin-grid">
-      <section className="surface activity-card" aria-labelledby="dashboard-tasks-title">
-        <div className="section-head"><div><span className="section-kicker">{t('dash.workQueue')}</span><h2 id="dashboard-tasks-title">{t('dash.openTasks', { n: fmtNum(openTasks.length) })}</h2></div><Link className="dashboard-card-link" to="/tasks">{t('dash.viewAll')} <Icon name="arrow" size={15} /></Link></div>
-        <p className="dashboard-data-note">{t('dash.noOverdueClaim')}</p>
-        {actionableTasks.length === 0
-          ? <p className="dashboard-empty">{t('dash.noOpenTasks')}</p>
-          : <div className="dashboard-queue">{actionableTasks.map((task) => <Link className="dashboard-queue-item" key={task.id} to="/tasks" aria-label={t('dash.openTask', { id: task.id })}>
-            <span className="dashboard-queue-marker"><Icon name="clipboard" size={16} /></span>
-            <span className="dashboard-queue-content"><strong>{task.title}</strong><small>{task.owner} · {task.date}</small></span>
-            <StatusBadge status={task.status} />
-          </Link>)}</div>}
-      </section>
-      <section className="surface activity-card" aria-labelledby="dashboard-activity-title">
-        <div className="section-head"><div><span className="section-kicker">{t('dash.previewActivity')}</span><h2 id="dashboard-activity-title">{t('dash.recentActivity')}</h2></div><Link className="dashboard-card-link" to="/reports">{t('dash.derivedReports')} <Icon name="arrow" size={15} /></Link></div>
-        <p className="dashboard-data-note">{t('dash.notAuditLog')}</p>
-        <div className="activity-list">{activity.map((item) => {
-          const text = activityText[item.type]
-          return <div className="activity-item" key={item.type}><span className={`activity-icon activity-${item.tone}`}><Icon name={item.type === 'approval' ? 'inbox' : item.type === 'task' ? 'clipboard' : item.type === 'risk' ? 'alert' : 'bar'} size={17} /></span><div><strong>{text.title}</strong><span>{text.detail}</span><small>{text.time}</small></div></div>
-        })}</div>
-      </section>
-    </div>
-    <section className="surface projects-preview" aria-labelledby="dashboard-active-projects-title">
-      <div className="section-head"><div><span className="section-kicker">{t('dash.portfolio')}</span><h2 id="dashboard-active-projects-title">{t('dash.incompleteProjects')}</h2></div><Link className="dashboard-card-link" to="/projects">{t('dash.viewAll')} <Icon name="arrow" size={15} /></Link></div>
-      <p className="dashboard-data-note">{t('dash.previewOnly')}</p>
-      <div className="table-wrap"><table><thead><tr><th>{t('table.project')}</th><th>{t('table.manager')}</th><th>{t('table.status')}</th><th>{t('table.progress')}</th><th>{t('table.endDate')}</th><th /></tr></thead><tbody>
-        {incompleteProjects.slice(0, 3).map((project) => <tr key={project.id}>
-          <td><Link className="project-cell dashboard-project-link" to={`/projects/${project.id}`}><span className={`project-symbol symbol-${project.accent}`}><Icon name="folder" size={17} /></span><span><strong>{project.name}</strong><small>{project.code} · {project.product}</small></span></Link></td>
-          <td><div className="person-cell"><Avatar initials={project.manager.split(' ').map((part) => part[0]).join('').slice(0, 2)} color={project.accent} /><span>{project.manager}</span></div></td>
-          <td><StatusBadge status={project.status} /></td><td><ProgressBar value={project.progress} /></td><td><span className="muted-text">{formatDate(project.plannedEndDate)}</span></td><td aria-hidden="true"><Icon name="arrow" size={16} /></td>
-        </tr>)}
-        {incompleteProjects.length === 0 && <tr><td colSpan={6}><p className="dashboard-empty">{t('dash.noIncompleteProjects')}</p></td></tr>}
-      </tbody></table></div>
+            <div className="relative">
+              <input id="login-password" value={password} onChange={e=>setPassword(e.target.value)} className={`${authInput} pl-13`} placeholder="••••••••" required type={reveal?'text':'password'} name="password" autoComplete="current-password" dir="ltr"/>
+              <button type="button" aria-label="إظهار كلمة المرور" aria-pressed={reveal} className="absolute end-[3px] bottom-[3px] grid size-11 place-items-center rounded-lg text-[#aab4cb] hover:bg-[#242048] hover:text-[#6450db]" onClick={()=>setReveal(!reveal)}><Icon name={reveal?'eye-off':'eye'} size={19}/></button>
+            </div>
+          </div>
+        </Form>
+        <p className="text-muted">لا تتوفر حسابات محلية. استخدم حسابًا صادرًا من Backend.</p>
+      </>}
+      {(link||forgot)&&<button className={secondary} onClick={()=>go('/login')}>العودة لتسجيل الدخول</button>}
     </section>
+    <footer className="mx-auto flex w-full max-w-[450px] flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-[#252d45] pt-4 pb-3 text-[#aab4cb]">
+      <span className="flex items-start gap-2"><Icon name="info" size={16} className="mt-0.5"/>عرض محلي. لا تستخدم بيانات دخول حقيقية.</span>
+      <bdi className="font-bold tracking-[.12em] text-[#c5baff]">IOMSTO</bdi>
+    </footer>
+    </div>
+  </main>
+}
+
+function RequestList({rows,open}:{rows:HiringRequest[];open:(id:string)=>void}){
+  return <Table headers={['الاحتياج الوظيفي','النوع','الإدارة','مقدم الطلب','الحالة','الإجراء']} sortValues={rows.map(r=>[r.entry.name,r.requestType??'',r.entry.dept,r.entry.person,r.entry.status])} rows={rows.map(({entry,requestType})=>[<span><strong className="block">{entry.name}</strong><bdi className="text-muted">{entry.id}</bdi></span>,requestType==='INTERNAL'?'داخلي':requestType==='RECRUITMENT'?'استقطاب خارجي':'غير محدد',entry.dept,entry.person,<Badge status={entry.status}/>,<button className={secondary} onClick={()=>open(entry.id)}>عرض التفاصيل</button>])}/>
+}
+const stepFor:Record<Stage,string> = {hr:'قيد المراجعة',executive:'بانتظار الموافقة',returned:'معاد للتعديل',approved:'معتمد للتنفيذ',rejected:'مغلق بعد الرفض'}
+function mapRequisition(item:JobRequisitionResponse,account:Account):HiringRequest{
+  const status=item.requisitionStatus?.toUpperCase()
+  const allowedActions=item.allowedActions??[]
+  let stage:Stage='hr'
+  if(status==='DRAFT')stage='returned'
+  else if(['APPROVED','OPEN','FILLED','INTERNAL_FULFILLMENT_PENDING'].includes(status))stage='approved'
+  else if(['CANCELLED','CLOSED','ON_HOLD'].includes(status))stage='rejected'
+  else if(status==='SUBMITTED'&&allowedActions.some(action=>['APPROVE','REQUEST_CHANGES','REJECT'].includes(action)))stage='executive'
+  const isOwner=item.requestedByEmployeeId!=null&&String(item.requestedByEmployeeId)===account.employeeId
+  const statusLabels:Record<string,string>={
+    DRAFT:'مسودة',
+    SUBMITTED:'قيد المراجعة',
+    APPROVED:'معتمد للتنفيذ',
+    OPEN:'تم فتح الشاغر',
+    FILLED:'تم شغل الشاغر',
+    INTERNAL_FULFILLMENT_PENDING:'بانتظار التلبية الداخلية',
+    CANCELLED:'ملغي',
+    CLOSED:'مغلق',
+    ON_HOLD:'معلق',
+  }
+  const history=(item.approvalHistory??[]).map(decision=>({
+    title:`${decision.stepName} · ${decision.decision}`,
+    date:decision.decidedAt?formatDay(decision.decidedAt.slice(0,10)):'',
+    note:decision.comment??undefined,
+  }))
+  return{
+    entry:{
+      id:String(item.id),
+      name:item.jobTitle,
+      person:isOwner?account.name:item.requestedByEmployeeId?`مقدم الطلب #${item.requestedByEmployeeId}`:'مقدم الطلب',
+      dept:item.departmentId===account.departmentId?(account.departmentName??`قسم ${item.departmentId}`):`قسم ${item.departmentId}`,
+      date:item.createdAt?formatDay(item.createdAt.slice(0,10)):'',
+      status:statusLabels[status]??status??'غير محدد',
+      detail:item.jobDescription??undefined,
+      history,
+      values:{vacancyCount:String(item.vacancyCount)},
+    },
+    stage,
+    owner:isOwner?account.id:'',
+    reviewer:item.currentAssigneeUserIds?.[0]??'',
+    approver:'',
+    requestType:item.requestType??null,
+    currentStage:item.currentStage,
+    currentAssigneeUserIds:item.currentAssigneeUserIds??[],
+    awaitingAssignment:item.awaitingAssignment,
+    allowedActions,
+  }
+}
+function RequestDetails({actor,request,onDecision,editDraft,go}:{actor:Account;request:HiringRequest;onDecision:(s:Stage,n:string,d?:string)=>void|Promise<void>;editDraft:()=>void;go:(p:string)=>void}){
+  const [choice,setChoice]=useState<Stage|null>(null)
+  const {entry,stage,employeeId}=request
+  const available=actions(actor,request)
+  const assignees=request.currentAssigneeUserIds??[]
+  const canEditDraft=request.allowedActions?.includes('EDIT_DRAFT')??false
+  return <div className="space-y-5">
+    <Heading title={entry.name} desc={`طلب احتياج وظيفي · ${entry.id}`} action={<button className={secondary} onClick={()=>go('/requests')}>العودة للطلبات</button>}/>
+    <div className={`${panel} grid gap-4 p-5 sm:grid-cols-3`}><div><p className="text-muted">الحالة</p><span className="mt-2 block"><Badge status={employeeId?'تم التعيين':entry.status}/></span></div><div><p className="text-muted">الخطوة الحالية</p><strong>{employeeId?'اكتمل إنشاء الملف الوظيفي':request.currentStage??stepFor[stage]}</strong></div><div><p className="text-muted">المسند إليه</p><strong>{request.awaitingAssignment?'بانتظار تعيين المسؤول':assignees.length?assignees.join('، '):'—'}</strong></div></div>
+    <Data items={ [['نوع الطلب',request.requestType==='INTERNAL'?'داخلي':request.requestType==='RECRUITMENT'?'استقطاب خارجي':'غير محدد'],['الإدارة',entry.dept],['مقدم الطلب',entry.person],['تاريخ الطلب',entry.date],['مبررات الاحتياج',entry.detail??'']] }/>
+    {(available.length>0||canEditDraft)&&<section className={`${panel} space-y-3 p-5`}><h2 className="text-lg font-bold">الإجراءات المتاحة</h2><div className="flex flex-wrap gap-2">{canEditDraft&&<button className={secondary} onClick={editDraft}>تعديل المسودة</button>}{available.map(s=><button key={s} className={s==='rejected'||s==='returned'?secondary:primary} onClick={()=>setChoice(s)}>{decisionNames[s]}</button>)}</div></section>}
+    <section className={`${panel} p-5`}><h2 className="mb-4 text-lg font-bold">سجل الإجراءات والقرارات</h2><Timeline events={entry.history??[]}/></section>
+    {choice&&available.includes(choice)&&<Modal title={decisionNames[choice]} close={()=>setChoice(null)}><Form action="تأكيد الإجراء" submit={async d=>{await onDecision(choice,val(d,'note'),choice==='hr'?val(d,'detail'):undefined);setChoice(null)}}>{choice==='hr'&&<Label name="مبررات الاحتياج بعد التعديل"><textarea required className={`${field} py-2`} name="detail" defaultValue={entry.detail}/></Label>}<Label name={choice==='returned'||choice==='rejected'?'سبب القرار (مطلوب)':'ملاحظات القرار'}><textarea autoFocus required={choice==='returned'||choice==='rejected'} className={`${field} py-2`} name="note"/></Label></Form></Modal>}
   </div>
 }
 
-function ProjectsPage({ projects, people, onCreate }: { projects: Project[]; people: TeamMember[]; onCreate: (project: Project) => Promise<boolean> }) {
-  const navigate = useNavigate()
-  const { t, tv, lang } = usePreferences()
-  const [query, setQuery] = useState('')
-  const [status, setStatus] = useState<'الكل' | ProjectStatus>('الكل')
-  const [openForm, setOpenForm] = useState(new URLSearchParams(window.location.search).get('new') === '1')
-  const [showFilters, setShowFilters] = useState(false)
-  const normalizedQuery = query.trim().toLocaleLowerCase()
-  const filtered = useMemo(() => projects.filter((project) => (status === 'الكل' || project.status === status) && `${project.name} ${project.code} ${project.manager}`.toLocaleLowerCase().includes(normalizedQuery)), [projects, normalizedQuery, status])
-  const statuses: Array<'الكل' | ProjectStatus> = ['الكل', 'قيد التنفيذ', 'مخطط', 'متوقف مؤقتًا', 'مكتمل']
-  return <div className="page"><PageHeader eyebrow={t('projects.eyebrow')} title={t('projects.title')} description={t('projects.desc')} action={<button className="button button-primary" onClick={() => setOpenForm(true)}><Icon name="plus" size={18} /> {t('action.newProject')}</button>} />
-    <div className="toolbar"><div className="search-field"><Icon name="search" size={18} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t('projects.search')} aria-label={t('projects.search')} /></div><div className="toolbar-actions"><button className={`button button-ghost ${showFilters ? 'button-ghost-active' : ''}`} onClick={() => setShowFilters(!showFilters)}><Icon name="filter" size={17} /> {t('action.filters')} {status !== 'الكل' && <span className="filter-count">1</span>}</button><button className="button button-ghost" onClick={() => { setQuery(''); setStatus('الكل'); setShowFilters(false) }}><Icon name="refresh" size={17} /> {t('action.clearFilters')}</button></div></div>
-    {showFilters && <div className="filter-panel"><span>{t('status.label')}</span>{statuses.map((item) => <button key={item} onClick={() => setStatus(item)} className={`filter-chip ${status === item ? 'filter-chip-active' : ''}`}>{tv(item)}</button>)}</div>}
-    <div className="list-summary"><span><strong>{filtered.length}</strong> {t('projects.visibleCount')} <span className="dot-separator">•</span> {t('common.demoData')}</span></div>
-    <section className="surface projects-table-card"><div className="table-wrap"><table className="projects-table projects-clickable-rows"><thead><tr><th>{t('table.project')}</th><th>{t('table.clientProduct')}</th><th>{t('table.manager')}</th><th>{t('table.status')}</th><th>{t('table.progress')}</th><th>{t('table.budget')}</th><th>{t('table.plannedEnd')}</th><th /></tr></thead><tbody>{filtered.length ? filtered.map((project) => <tr key={project.id} onClick={() => navigate(`/projects/${project.id}`)}><td><div className="project-cell"><span className={`project-symbol symbol-${project.accent}`}><Icon name="folder" size={17} /></span><div><strong>{project.name}</strong><small>{project.code}</small></div></div></td><td><div className="client-cell"><strong>{project.client}</strong><span>{project.product}</span></div></td><td><div className="person-cell"><Avatar initials={project.manager.split(' ').map((part) => part[0]).join('').slice(0, 2)} color={project.accent} /><span>{project.manager}</span></div></td><td><StatusBadge status={project.status} /><small className="priority-label"><span className={`priority-dot priority-${project.priority}`} /> {t('projects.priorityPrefix')} {tv(project.priority)}</small></td><td><ProgressBar value={project.progress} /></td><td><strong className="budget-cell">{formatCurrency(project.budget, tv(project.currency), lang)}</strong><small className="spent-cell">{t('projects.spentPrefix')} {formatCurrency(project.spent, tv(project.currency), lang)}</small></td><td><div className="date-cell"><Icon name="calendar" size={15} /><span>{formatDate(project.plannedEndDate, lang)}</span></div></td><td aria-hidden="true"><Icon name="arrow" size={16} /></td></tr>) : <tr><td colSpan={8}><EmptyState onReset={() => { setQuery(''); setStatus('الكل') }} /></td></tr>}</tbody></table></div></section>
-    <div className="table-footer"><span>{t('projects.paginationSummary', { shown: filtered.length, total: projects.length })}</span><div><button className="pagination-button" disabled>{t('action.previous')}</button><span className="pagination-current" aria-current="page">1</span><button className="pagination-button" disabled>{t('action.next')}</button></div></div>
-    {openForm && <ProjectForm people={people} onClose={() => { setOpenForm(false); window.history.replaceState({}, '', '/projects') }} onSave={onCreate} />}
+function Profile({employee,account,request,canInvite,letter,invite,go,back,records,attendanceLink,projectsLink,accountTab}:{employee:Employee;account?:Account;request?:HiringRequest;canInvite:boolean;letter?:Letter;invite:()=>Promise<void>;go:(p:string)=>void;back:boolean;records?:Record<string,Entry[]>;attendanceLink:boolean;projectsLink:boolean;accountTab:boolean}){
+  const [tab,setTab]=useState(accountTab?3:0)
+  const resources=['documents','leave','attendance','performance','training','benefits']
+  const resource=resources[tab-4]
+  const entries=resource?records?.[resource].filter(e=>e.employeeId===employee.id)??[]:[]
+  return <div className="space-y-4"><Heading title="الملف الوظيفي" desc="بيانات الموظف وحالة حسابه ضمن جلسة المستخدم." action={back&&<button className={secondary} onClick={()=>go('/directory')}>العودة إلى الدليل</button>}/>
+    <section className={`${panel} flex flex-wrap items-center justify-between gap-3 from-wash p-5 sm:p-6`}><div className="flex min-w-0 items-center gap-3"><Avatar name={employee.name} large/><div className="min-w-0"><h2 className="text-xl font-bold wrap-anywhere sm:text-2xl">{employee.name}</h2><p className="wrap-anywhere text-muted">{employee.job} · {employee.dept} · <bdi>{employee.id}</bdi></p></div></div><Badge status={employee.status}/></section>
+    {(attendanceLink||projectsLink)&&<div className="flex flex-wrap gap-2">{attendanceLink&&<button className={secondary} onClick={()=>go(`/attendance/employee/${employee.id}`)}><Icon name="clock" size={16}/>سجل الحضور الشهري</button>}{projectsLink&&<button className={secondary} onClick={()=>go('/projects')}><Icon name="briefcase" size={16}/>مشاريعي ومهامي</button>}</div>}
+    <div role="group" aria-label="أقسام الملف الوظيفي" className={`${panel} flex flex-wrap gap-1 p-2`}>{['البيانات الشخصية','البيانات الوظيفية','السجل الوظيفي','الحساب والدعوة',...(records?resources.map(key=>routeNames[key]):[])].map((t,i)=><button key={t} aria-pressed={tab===i} className={tabStyle} onClick={()=>setTab(i)}>{t}</button>)}</div>
+    {tab===0&&<Data items={ [['الاسم',employee.name],['البريد الإلكتروني',employee.email],['رقم الجوال',employee.phone]] }/>}
+    {tab===1&&<Data items={ [['الرقم الوظيفي',employee.id],['الإدارة',employee.dept],['المسمى الوظيفي',employee.job],['تاريخ المباشرة',formatDay(employee.date)]] }/>}
+    {tab===2&&<section className={`${panel} space-y-4 p-5`}><Timeline events={employee.history??[{title:'تاريخ المباشرة',date:formatDay(employee.date)}]}/>{request&&back&&<button className={secondary} onClick={()=>go(`/request/${request.entry.id}`)}>عرض طلب التوظيف المرتبط</button>}</section>}
+    {tab===3&&<section className={`${panel} space-y-4 p-5`}><Heading title="الحساب والدعوة" desc={account?.email??'لا يوجد حساب مرتبط بهذا الملف من Backend.'}/>{account&&<Badge status={account.password?'نشط':letter?'بانتظار تفعيل الدعوة':'بانتظار إرسال الدعوة'}/>}
+      {canInvite&&<><p className="text-muted">يظهر رابط الدعوة في حالة الدعوة من Backend لهذا الملف. لا يُرسل بريد فعلي.</p>{letter&&<div className={`flex flex-wrap items-center justify-between gap-2 rounded-lg p-3 ${soft}`}><span>حالة الدعوة من Backend · دعوة تفعيل الحساب</span><a className={secondary} href={`#${mailPath(letter)}`}>فتح الدعوة كموظف</a></div>}<Form action={letter?'إصدار دعوة بديلة':'إرسال دعوة تفعيل'} submit={invite}/></>}
+    </section>}
+    {resource&&records&&<>{resource==='leave'&&<p className={`${panel} p-4`}>الرصيد السنوي: <strong>{employee.balance} يومًا</strong></p>}<Table key={resource} headers={['السجل','التاريخ','الحالة','الإجراء']} sortValues={entries.map(e=>[e.name,e.day??e.date,e.status])} rows={entries.map(e=>[e.name,e.date,<Badge status={e.status}/>,<button className={secondary} onClick={()=>go(`/${resource}/${e.id}`)}>عرض السجل</button>])}/></>}
   </div>
 }
 
-function EmptyState({ onReset }: { onReset: () => void }) {
-  const { t } = usePreferences()
-  return <div className="empty-state"><div className="empty-icon"><Icon name="search" size={22} /></div><strong>{t('empty.title')}</strong><span>{t('empty.desc')}</span><button className="text-button" onClick={onReset}>{t('empty.reset')}</button></div>
+function SystemStates(){
+  const [state,setState]=useState('normal')
+  async function load(fail:boolean){setState(fail?'error':'loading')}
+  return <><section className={`${panel} space-y-4 p-5`}><Heading title="حالة التكامل" desc="تعرض هذه الصفحة ما يعمل محليًا وما لم يُربط بالخادم."/><dl className="grid gap-3 sm:grid-cols-2">{[['المصادقة والتفويض','حسابات وصلاحيات من Backend'],['بيانات العمل','في الذاكرة حتى إعادة تحميل الصفحة'],['البريد والملفات','لا يوجد إرسال بريد أو رفع فعلي'],['REST والإشعارات','لا يوجد اتصال بخادم أو قناة أحداث']].map(([label,value])=><div key={label} className="rounded-xl bg-canvas p-3"><dt className="font-bold">{label}</dt><dd className="text-muted">{value}</dd></div>)}</dl></section><section className={`${panel} space-y-4 p-5`}><Heading title="حالات الواجهة" desc="اختبر التحميل والخطأ وإعادة المحاولة دون تغيير بيانات العمل."/><div className="flex flex-wrap gap-2"><button disabled={state==='loading'} className={secondary} onClick={()=>void load(true)}>إعادة تحميل بيانات API</button><button className={secondary} disabled={state==='loading'} onClick={()=>setState('empty')}>عرض حالة الفراغ</button></div>{state==='loading'?<p role="status" aria-busy="true">جارٍ التحميل…</p>:state==='error'?<div className={errorStyle}><p role="alert">تعذّر تحميل السجلات من Backend.</p><button className={`${secondary} mt-2`} onClick={()=>void load(false)}>إعادة المحاولة</button></div>:state==='empty'?<Empty>لا توجد سجلات.</Empty>:<p role="status">لم تُحمّل سجلات من Backend بعد.</p>}</section></>
 }
 
-function ProjectForm({ onClose, onSave, initial, people }: { onClose: () => void; onSave: (project: Project) => Promise<boolean>; initial?: Project; people: TeamMember[] }) {
-  const { t, tv } = usePreferences()
-  const [form, setForm] = useState({ name: initial?.name || '', code: initial?.code || 'PRJ-025', description: initial?.description || '', client: initial?.client || '', product: initial?.product || '', manager: initial?.manager || '', status: initial?.status || 'مخطط' as ProjectStatus, priority: initial?.priority || 'متوسطة' as ProjectPriority, startDate: initial?.startDate || '2026-12-10', plannedEndDate: initial?.plannedEndDate || '2027-03-31', currency: initial?.currency || 'ر.س' })
-  const [managerQuery, setManagerQuery] = useState(initial?.manager ?? '')
-  const [error, setError] = useState('')
-  const [baseline] = useState(form)
-  const [confirmClose, setConfirmClose] = useState(false)
-  const [saving, setSaving] = useState(false)
-  const dirty = JSON.stringify(form) !== JSON.stringify(baseline)
-  const managerOptions = people.filter((person) => person.name === form.manager || `${person.name} ${person.role}`.toLocaleLowerCase().includes(managerQuery.trim().toLocaleLowerCase()))
-  const requestClose = () => (dirty ? setConfirmClose(true) : onClose())
-  const update = (key: string, value: string) => { setError(''); setForm((current) => ({ ...current, [key]: value })) }
-  const submit = async (event: FormEvent) => {
-    event.preventDefault()
-    if (!form.name.trim() || !form.manager.trim()) { setError(t('projects.requiredValidation')); return }
-    if (!form.code.trim()) { setError(t('projects.codeValidation')); return }
-    if (form.plannedEndDate < form.startDate) { setError(t('projects.dateValidation')); return }
-    if (saving) return
-    setSaving(true)
-    const project = initial
-      ? { ...initial, ...form }
-      : { id: `project-${Date.now()}`, ...form, progress: 0, budget: 0, spent: 0, teamSize: 0, milestones: 0, openTasks: 0, risks: 0, accent: 'teal' as const }
-    const saved = await onSave(project)
-    if (!saved) {
-      setSaving(false)
-      setError(t('common.actionFailed'))
+export default function App(){
+  const [path,setPath]=useState(readPath),[actorId,setActorId]=useState('')
+  const sessionRestoreAttempted=useRef(false)
+  const [users,setUsers]=useState(emptyAppState.users),[requests,setRequests]=useState(emptyAppState.requests)
+  const [requestsActorId,setRequestsActorId]=useState('')
+  const [requestRefresh,setRequestRefresh]=useState(0),[requestLoadError,setRequestLoadError]=useState(''),[requestLoading,setRequestLoading]=useState(false)
+  const [requestDetailLoading,setRequestDetailLoading]=useState(false)
+  const [employees,setEmployees]=useState(emptyAppState.employees),[records,setRecords]=useState<Record<string,Entry[]>>(emptyHrRecords)
+  const [projects,setProjects]=useState(emptyAppState.projects),[rules,setRules]=useState(emptyRules)
+  const [services,setServices]=useState(emptyAppState.services)
+  const [corrections,setCorrections]=useState(emptyAppState.corrections)
+  const [hrDashboard,setHrDashboard]=useState<any>(null)
+  const [letters,setLetters]=useState<Letter[]>([])
+  const [notices,setNotices]=useState<Notice[]>(emptyAppState.notices),[serverNotices,setServerNotices]=useState<Notice[]>([])
+  const [notificationRefresh,setNotificationRefresh]=useState(0),[notificationLoading,setNotificationLoading]=useState(false),[notificationError,setNotificationError]=useState(''),[serverUnreadCount,setServerUnreadCount]=useState(0)
+  const [dialog,setDialog]=useState<'new'|null>(null)
+  const [editingRequisitionId,setEditingRequisitionId]=useState<number>()
+  const [operation,setOperation]=useState<Dialog>()
+  const [toast,setToast]=useState(''),[menu,setMenu]=useState(false)
+  const [destination,setDestination]=useState('')
+  const searchInput=useRef<HTMLInputElement>(null)
+  const menuButton=useRef<HTMLButtonElement>(null)
+  const navStart=useRef<HTMLButtonElement>(null)
+  const mobileNav=useRef<HTMLElement>(null)
+  const [loginEmail,setLoginEmail]=useState(''),[message,setMessage]=useState('')
+  const main=useRef<HTMLElement>(null)
+  const [query,setQuery]=useState(''),[dept,setDept]=useState(''),[status,setStatus]=useState('')
+  const go=(p:string)=>{if(readPath()!==p)location.hash=p;setPath(p);setMenu(false);setDestination('');setDialog(null);setOperation(undefined)}
+  useEffect(()=>{
+    if(sessionRestoreAttempted.current || actorId || !authTokenStore.get()) return
+    sessionRestoreAttempted.current=true
+    void authApi.me().then(me=>{
+      const rolePriority: Role[]=['SystemAdmin','HrManager','HrOfficer','ExecutiveApprover','DepartmentHead','FinanceManager','ProjectManager','TeamLead','Employee']
+      const role=rolePriority.find(candidate=>me.roles.includes(candidate))
+      if(!role) throw Error('تم تسجيل الدخول، لكن دور الحساب غير مدعوم في واجهة العرض.')
+      const account:Account={id:me.userId,role,name:me.fullName?.trim()||me.username,email:me.username,employeeId:me.employeeId ? String(me.employeeId) : '',departmentId:me.accessScope?.departments?.[0]?.departmentId,departmentName:me.accessScope?.departments?.[0]?.departmentName,permissions:me.permissions}
+      setUsers([account])
+      setActorId(account.id)
+      if(readPath()==='/login') go('/dashboard')
+    }).catch(()=>{
+      authTokenStore.clear()
+      sessionRestoreAttempted.current=false
+    })
+  },[actorId])
+  useEffect(()=>{
+    if(!actorId) return
+    const account=users.find(user=>user.id===actorId)
+    if(!account || !['SystemAdmin','HrManager','HrOfficer'].includes(account.role)) return
+    void employeesApi.list({pageSize:100}).then(page=>{
+      setEmployees(page.items.map((item:any)=>({
+        id:String(item.employeeId),
+        name:item.fullName,
+        job:item.jobTitle?.jobTitleName ?? '',
+        dept:item.department?.departmentName ?? '',
+        email:item.email ?? '',
+        phone:item.phoneNumber ?? '',
+        date:item.hireDate ?? '',
+        status:item.employmentStatus === 'ACTIVE' ? 'نشط' : item.employmentStatus ?? 'غير نشط',
+        balance:0,
+      })))
+    }).catch(()=>setEmployees([]))
+  },[actorId,users])
+  useEffect(()=>{
+    if(!actorId) return
+    const account=users.find(user=>user.id===actorId)
+    if(!account) return
+    const canAccessRequests=['DepartmentHead','HrManager','HrOfficer','ExecutiveApprover'].includes(account.role)
+      || (account.permissions?.some(permission=>['HR.RECRUITMENT.MANAGE','HR.HIRING.REVIEW','HR.HIRING.APPROVE','HR.HIRING.REJECT'].includes(permission))??false)
+    if(!canAccessRequests)return
+    let active=true
+    const load=async()=>{
+      setRequestLoading(true)
+      setRequestLoadError('')
+      const canReview=account.permissions?.some(permission=>['HR.HIRING.REVIEW','HR.HIRING.APPROVE','HR.HIRING.REJECT'].includes(permission))??false
+      const [list,assigned]=await Promise.allSettled([
+        requisitionsApi.list({pageSize:100}),
+        canReview?requisitionsApi.pendingReview():Promise.resolve([] as JobRequisitionResponse[]),
+      ])
+      if(!active)return
+      const items=list.status==='fulfilled'?list.value.items:[]
+      const pendingItems=assigned.status==='fulfilled'?assigned.value:[]
+      const failures=[
+        list.status==='rejected'?'تعذر تحميل طلباتك.':'',
+        canReview&&assigned.status==='rejected'?'تعذر تحميل الطلبات المسندة للمراجعة.':'',
+      ].filter(Boolean)
+      if(failures.length)setRequestLoadError(failures.join(' '))
+      else setRequestLoadError('')
+        const merged=new Map<number,JobRequisitionResponse>()
+        items.forEach(item=>merged.set(item.id,item))
+        pendingItems.forEach(item=>merged.set(item.id,item))
+        setRequests([...merged.values()].map(item=>mapRequisition(item,account)))
+        setRequestsActorId(account.id)
+        setHrDashboard((previous:any)=>({
+          ...(previous ?? {}),
+          pendingJobRequisitions: pendingItems,
+        }))
+      setRequestLoading(false)
     }
+    void load()
+    return()=>{active=false}
+  },[actorId,users,requestRefresh])
+  useEffect(()=>{
+    const [currentRoute,requestId]=path.split('?')[0].split('/').slice(1)
+    if(currentRoute!=='request'||!requestId||!actorId||requests.some(item=>item.entry.id===requestId))return
+    const account=users.find(user=>user.id===actorId)
+    const id=Number(requestId)
+    if(!account||!Number.isSafeInteger(id)||id<1)return
+    let active=true
+    setRequestDetailLoading(true)
+    setRequestLoadError('')
+    void requisitionsApi.get(id).then(response=>{
+      if(active){
+        setRequests(prev=>prev.some(item=>item.entry.id===requestId)?prev:[...prev,mapRequisition(response,account)])
+        setRequestsActorId(account.id)
+        setRequestLoadError('')
+      }
+    }).catch(error=>{
+      if(active)setRequestLoadError(errorText(error))
+    }).finally(()=>{
+      if(active)setRequestDetailLoading(false)
+    })
+    return()=>{active=false}
+  },[path,actorId,users,requests,requestRefresh])
+  useEffect(()=>{
+    if(!actorId)return
+    let active=true
+    setNotificationLoading(true)
+    setNotificationError('')
+    void notificationsApi.list().then(page=>{
+      if(!active)return
+      setServerNotices(page.items.map(item=>({
+        id:`server-${item.id}`,
+        serverId:item.id,
+        target:actorId,
+        text:item.body?`${item.title} · ${item.body}`:item.title,
+        path:item.relatedEntityType==='JOB_REQUISITION'&&item.relatedEntityId?`/request/${item.relatedEntityId}`:'/notifications',
+        date:item.createdAt?formatDay(item.createdAt.slice(0,10)):'',
+        read:!!item.readAt,
+      })))
+      setServerUnreadCount(page.unreadCount)
+    }).catch(error=>{
+      if(active)setNotificationError(errorText(error))
+    }).finally(()=>{
+      if(active)setNotificationLoading(false)
+    })
+    return()=>{active=false}
+  },[actorId,notificationRefresh])
+  useEffect(()=>{
+    if(!actorId) return
+    const account=users.find(user=>user.id===actorId)
+    if(!account || !['HrManager','HrOfficer','SystemAdmin'].includes(account.role)) return
+    Promise.allSettled([
+      hrDashboardApi.employeeSummary(),
+      hrDashboardApi.employeeGrowth('6m'),
+      hrDashboardApi.recruitmentSummary(),
+      hrDashboardApi.attendanceSummary(),
+      hrDashboardApi.attendanceDistribution(),
+      hrDashboardApi.leaveSummary(),
+      hrDashboardApi.pendingRequests(),
+      hrDashboardApi.notificationsSummary(),
+    ]).then(results=>{
+      const value=(index:number)=>results[index].status==='fulfilled' ? (results[index] as PromiseFulfilledResult<any>).value : null
+      setHrDashboard((previous:any)=>({
+        ...(previous ?? {}),
+        employees:value(0), employeeGrowth:value(1), recruitment:value(2), attendance:value(3), attendanceDistribution:value(4),
+        leave:value(5), pendingRequests:value(6), notifications:value(7),
+      }))
+    })
+  },[actorId,users])
+  useEffect(()=>{if(menu)navStart.current?.focus()},[menu])
+  useEffect(()=>{const sync=()=>setPath(readPath());window.addEventListener('hashchange',sync);return()=>window.removeEventListener('hashchange',sync)},[])
+  useEffect(()=>{const [route,search]=path.split('?');const selected=new URLSearchParams(search).get('status')??'';setQuery('');setDept(directoryDepartment(route));setStatus(selected==='approved-pending'?'معتمد للتنفيذ':selected);setMenu(false);setDialog(null);setOperation(undefined);window.scrollTo(0,0);main.current?.focus({preventScroll:true})},[path,actorId])
+  useEffect(()=>{if(toast){const t=setTimeout(()=>setToast(''),4200);return()=>clearTimeout(t)}},[toast])
+  const actor=users.find(a=>a.id===actorId)
+  const [route,search]=path.split('?')
+  const params=new URLSearchParams(search)
+  const [page,id,sub]=route.split('/').slice(1)
+  const auth=['login','forgot','activate','reset'].includes(page)
+  function signOut(){authTokenStore.clear();setActorId('');setUsers([]);setRequests([]);setRequestsActorId('');setRequestLoadError('');setLoginEmail('');setMessage('');setToast('');go('/login')}
+  function reset(_email:string):Letter|undefined{ throw Error('لم يتم توفير Endpoint استعادة كلمة المرور من Backend بعد.') }
+  function redeem(_l:Letter,_password:string){ throw Error('لم يتم توفير Endpoint تفعيل أو تحديث كلمة المرور من Backend بعد.') }
+  if(auth||!actor)return <Auth key={auth?path:'/login'} path={auth?path:'/login'} users={users} letters={letters} loginEmail={loginEmail} setLoginEmail={setLoginEmail} message={message} go={go} reset={reset} redeem={redeem} signIn={a=>{setUsers([a]);setActorId(a.id);setMessage('');go('/dashboard')}}/>
+
+  const hr=isHR(actor.role)
+  const canCreateRequest=!!actor.departmentId&&(actor.permissions?.includes('HR.RECRUITMENT.MANAGE')??false)
+  const workflow=hr||actor.role==='DepartmentHead'||actor.role==='ExecutiveApprover'||canCreateRequest||(actor.permissions?.some(permission=>['HR.HIRING.REVIEW','HR.HIRING.APPROVE','HR.HIRING.REJECT'].includes(permission))??false)
+  const manager=actor.role==='HrManager'
+  const admin=actor.role==='SystemAdmin'
+  const attendanceAccess=operationAccess(actor,'attendance',rules)
+  const projectAccess=operationAccess(actor,'projects',rules)
+  const reportRecords={...records,attendance:attendanceAccess?(records.attendance ?? []).map(e=>({...e,status:attendanceStatus(e,rules)})):[]}
+  function notify(target:string,text:string,url:string){
+    if(target!==actor?.id&&users.some(u=>u.id===target))setNotices(prev=>[notice(target,text,url),...prev])
   }
-  return <div className="modal-backdrop" role="presentation">
-    <div className="modal" role="dialog" aria-modal="true" aria-labelledby="project-form-title">
-      <div className="modal-head">
-        <div>
-          <span className="section-kicker">{t('projects.formDemo')}</span>
-          <h2 id="project-form-title">{t(initial ? 'projects.editTitle' : 'projects.createTitle')}</h2>
-          <p>{t('projects.formDescription')}</p>
-        </div>
-        <button className="icon-button" onClick={requestClose} aria-label={t('projects.closeForm')} disabled={saving}><Icon name="close" /></button>
-      </div>
-      {saving
-        ? <SavedPanel message={t(initial ? 'projects.savedEdits' : 'projects.savedNew')} onClose={onClose} />
-        : <form onSubmit={submit}>
-          <div className="form-grid">
-            <label className="form-field form-field-wide">
-              <span>{t('projects.nameLabel')} <i>*</i></span>
-              <input autoFocus value={form.name} onChange={(event) => update('name', event.target.value)} placeholder={t('projects.namePlaceholder')} />
-            </label>
-            <label className="form-field">
-              <span>{t('projects.codeLabel')}</span>
-              <input value={form.code} onChange={(event) => update('code', event.target.value)} />
-            </label>
-            <label className="form-field">
-              <span>{t('projects.managerLabel')} <i>*</i></span>
-              <input value={managerQuery} onChange={(event) => setManagerQuery(event.target.value)} placeholder={t('projects.searchManager')} aria-label={t('projects.searchManager')} />
-              <select aria-label={t('projects.managerLabel')} value={form.manager} onChange={(event) => { update('manager', event.target.value); setManagerQuery(event.target.value) }}>
-                <option value="">{t('projects.chooseManager')}</option>
-                {managerOptions.map((person) => <option key={person.name} value={person.name}>{person.name} — {tv(person.role)}</option>)}
-                {!managerOptions.length && <option value="" disabled>{t('empty.title')}</option>}
-              </select>
-              <small className="muted-text">{t('projects.managerPreviewOnly')}</small>
-            </label>
-            <label className="form-field">
-              <span>{t('projects.clientLabel')}</span>
-              <input value={form.client} onChange={(event) => update('client', event.target.value)} placeholder={t('projects.clientPlaceholder')} />
-            </label>
-            <label className="form-field">
-              <span>{t('projects.productLabel')}</span>
-              <input value={form.product} onChange={(event) => update('product', event.target.value)} />
-            </label>
-            <label className="form-field">
-              <span>{t('projects.statusLabel')}</span>
-              <select value={form.status} onChange={(event) => update('status', event.target.value)}>
-                {(['مخطط', 'قيد التنفيذ', 'متوقف مؤقتًا', 'مكتمل'] as ProjectStatus[]).map((value) => <option key={value} value={value}>{tv(value)}</option>)}
-              </select>
-            </label>
-            <label className="form-field">
-              <span>{t('projects.priorityLabel')}</span>
-              <select value={form.priority} onChange={(event) => update('priority', event.target.value)}>
-                {(['عالية', 'متوسطة', 'منخفضة'] as ProjectPriority[]).map((value) => <option key={value} value={value}>{tv(value)}</option>)}
-              </select>
-            </label>
-            <label className="form-field">
-              <span>{t('projects.startDateLabel')}</span>
-              <input type="date" value={form.startDate} onChange={(event) => update('startDate', event.target.value)} />
-            </label>
-            <label className="form-field">
-              <span>{t('projects.plannedEndLabel')}</span>
-              <input type="date" value={form.plannedEndDate} onChange={(event) => update('plannedEndDate', event.target.value)} />
-            </label>
-            <label className="form-field">
-              <span>{t('projects.currencyLabel')}</span>
-              <select value={form.currency} onChange={(event) => update('currency', event.target.value)}>
-                {(['ر.س', 'دولار', 'يورو']).map((value) => <option key={value} value={value}>{tv(value)}</option>)}
-              </select>
-            </label>
-            <label className="form-field form-field-wide">
-              <span>{t('projects.descriptionLabel')}</span>
-              <textarea value={form.description} onChange={(event) => update('description', event.target.value)} placeholder={t('projects.descriptionPlaceholder')} rows={3} />
-            </label>
-          </div>
-          {error && <div className="form-error" role="alert"><Icon name="alert" size={17} />{error}</div>}
-          {confirmClose && <div className="form-error" role="alert">
-            <Icon name="alert" size={17} />
-            <span>{t('projects.unsavedChanges')}</span>
-            <button type="button" className="text-button" onClick={() => setConfirmClose(false)}>{t('projects.continueEditing')}</button>
-            <button type="button" className="text-button" onClick={onClose}>{t('projects.discardChanges')}</button>
-          </div>}
-          <div className="modal-actions">
-            <button type="button" className="button button-ghost" onClick={requestClose} disabled={saving}>{t('action.cancel')}</button>
-            <button type="submit" className="button button-primary" disabled={saving}><Icon name="check" size={17} /> {t(initial ? 'projects.saveEdits' : 'projects.savePreview')}</button>
-          </div>
-        </form>}
-    </div>
-  </div>
-}
-
-function ProjectDetail({ projects, people, projectTeams, onUpdate, onAddTeamMember, onRemoveTeamMember }: {
-  projects: Project[]
-  people: TeamMember[]
-  projectTeams: Record<string, string[]>
-  onUpdate: (project: Project) => Promise<boolean>
-  onAddTeamMember: (projectId: string, memberName: string) => Promise<boolean>
-  onRemoveTeamMember: (projectId: string, memberName: string) => Promise<boolean>
-}) {
-  const { id } = useParams()
-  const navigate = useNavigate()
-  const { t, tv, lang } = usePreferences()
-  const project = projects.find((item) => item.id === id)
-  const [activeTab, setActiveTab] = useState('overview')
-  const [showForm, setShowForm] = useState(false)
-  const tabs = [
-    { id: 'overview', label: t('projects.overviewTab') },
-    { id: 'plan', label: t('projects.planTab') },
-    { id: 'team', label: t('projects.teamTab') },
-    { id: 'finance', label: t('projects.financeTab') },
-    { id: 'files', label: t('projects.filesTab') },
-  ]
-  if (!project) return <div className="page">
-    <button className="back-link" onClick={() => navigate('/projects')}><Icon name="arrow" size={17} /> {t('projects.backToList')}</button>
-    <section className="surface placeholder-page">
-      <div className="placeholder-icon"><Icon name="search" size={28} /></div>
-      <h2>{t('projects.notFoundTitle')}</h2>
-      <p>{t('projects.notFoundDescription')}</p>
-    </section>
-  </div>
-  const budgetUsage = project.budget > 0 ? Math.round((project.spent / project.budget) * 100) : 0
-  const money = (amount: number) => formatCurrency(amount, tv(project.currency), lang)
-  const date = (value: string) => formatDate(value, lang)
-  return <div className="page project-detail-page">
-    <button className="back-link" onClick={() => navigate('/projects')}><Icon name="arrow" size={17} /> {t('projects.backToList')}</button>
-    <div className="detail-hero">
-      <div className={`detail-symbol symbol-${project.accent}`}><Icon name="folder" size={25} /></div>
-      <div className="detail-title">
-        <div className="detail-meta"><span>{project.code}</span><span className="dot-separator">•</span><span>{project.product}</span><StatusBadge status={project.status} /></div>
-        <h1>{project.name}</h1>
-        <p>{project.description}</p>
-      </div>
-      <div className="detail-actions"><button className="button button-ghost" onClick={() => setShowForm(true)}><Icon name="edit" size={17} /> {t('action.edit')}</button></div>
-    </div>
-    <div className="detail-meta-grid">
-      <div><span>{t('projects.managerLabel')}</span><div className="person-cell"><Avatar initials={project.manager.split(' ').map((part) => part[0]).join('').slice(0, 2)} color={project.accent} /><strong>{project.manager}</strong></div></div>
-      <div><span>{t('projects.plannedPeriod')}</span><strong><Icon name="calendar" size={15} /> {date(project.startDate)} — {date(project.plannedEndDate)}</strong></div>
-      <div><span>{t('projects.priorityLabel')}</span><strong><span className={`priority-dot priority-${project.priority}`} />{tv(project.priority)}</strong></div>
-      <div><span>{t('projects.progressLabel')}</span><strong>{project.progress}%</strong></div>
-    </div>
-    <div className="detail-tabs" role="tablist">{tabs.map((tab) => <button key={tab.id} role="tab" aria-selected={activeTab === tab.id} className={activeTab === tab.id ? 'detail-tab-active' : ''} onClick={() => setActiveTab(tab.id)}>{tab.label}</button>)}</div>
-    {activeTab === 'overview' && <>
-      <div className="detail-grid">
-        <section className="surface detail-progress-card">
-          <div className="section-head"><div><span className="section-kicker">{t('projects.progressSummary')}</span><h2>{t('projects.projectPath')}</h2></div><span className="ghost-label">{t('projects.updatedPreview')}</span></div>
-          <div className="big-progress">
-            <div className="progress-ring"><span>{project.progress}<small>%</small></span></div>
-            <div><strong>{t('projects.onTrack')}</strong><p>{t('projects.progressPreviewNote')}</p><ProgressBar value={project.progress} /></div>
-          </div>
-          <div className="milestone-strip">
-            <div><span>{t('projects.milestones')}</span><strong>{project.milestones}</strong></div>
-            <div><span>{t('projects.openTasks')}</span><strong>{project.openTasks}</strong></div>
-            <div><span>{t('projects.openRisks')}</span><strong>{project.risks}</strong></div>
-            <div><span>{t('projects.teamTab')}</span><strong>{t('projects.teamMembershipUnavailable')}</strong></div>
-          </div>
-        </section>
-        <section className="surface detail-budget-card">
-          <div className="section-head"><div><span className="section-kicker">{t('projects.financialScope')}</span><h2>{t('projects.budgetMonitor')}</h2></div></div>
-          <div className="budget-number"><strong>{money(project.budget)}</strong><span>{t('projects.budgetLabel')} <i>{t('projects.previewTag')}</i></span></div>
-          <div className="budget-bar"><span style={{ width: `${budgetUsage}%` }} /></div>
-          <div className="budget-foot"><span>{t('projects.spent')} <strong>{money(project.spent)}</strong></span><span>{t('projects.remaining')} <strong>{money(project.budget - project.spent)}</strong></span></div>
-        </section>
-        <section className="surface detail-tasks-card">
-          <div className="section-head"><div><span className="section-kicker">{t('projects.execution')}</span><h2>{t('projects.previewTasks')}</h2></div><button className="text-button" onClick={() => setActiveTab('plan')}>{t('projects.allTasks')} <Icon name="arrow" size={15} /></button></div>
-          <p className="dashboard-data-note">{t('projects.taskRelationUnavailable')}</p>
-        </section>
-        <section className="surface detail-team-card">
-          <div className="section-head"><div><span className="section-kicker">{t('projects.responsibilities')}</span><h2>{t('projects.teamTitle')}</h2></div><button className="text-button" onClick={() => setActiveTab('team')}>{t('projects.viewTeam')} <Icon name="arrow" size={15} /></button></div>
-          <p className="dashboard-data-note">{t('projects.memberRelationUnavailable')}</p>
-        </section>
-      </div>
-      <p className="dashboard-data-note">{t('projects.previewMetricsNote')}</p>
-    </>}
-    {activeTab === 'plan' && <PlanPanel />}
-    {activeTab === 'team' && <TeamPanel project={project} people={people} members={projectTeams[project.id] ?? []} onAdd={onAddTeamMember} onRemove={onRemoveTeamMember} />}
-    {activeTab === 'finance' && <FinancePanel project={project} />}
-    {activeTab === 'files' && <FilesPanel />}
-    {showForm && <ProjectForm people={people} initial={project} onClose={() => setShowForm(false)} onSave={onUpdate} />}
-  </div>
-}
-
-function PlanPanel() {
-  const { t } = usePreferences()
-  return <div className="detail-grid single-column"><section className="surface panel-card"><div className="section-head"><div><span className="section-kicker">{t('projects.executionPlan')}</span><h2>{t('projects.taskPanelTitle')}</h2></div><div className="disabled-action"><span className="muted-text">{t('projects.taskWriteUnavailable')}</span><button className="button button-primary" disabled><Icon name="plus" size={17} /> {t('projects.newTask')}</button></div></div><p className="dashboard-empty">{t('projects.taskRelationUnavailable')}</p></section></div>
-}
-
-function TeamPanel({ project, people, members, onAdd, onRemove }: {
-  project: Project
-  people: TeamMember[]
-  members: string[]
-  onAdd: (projectId: string, memberName: string) => Promise<boolean>
-  onRemove: (projectId: string, memberName: string) => Promise<boolean>
-}) {
-  const { t, tv } = usePreferences()
-  const [selected, setSelected] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [message, setMessage] = useState('')
-  const available = people.filter((person) => !members.includes(person.name))
-  const addMember = async () => {
-    if (!selected || busy) return
-    setBusy(true)
-    const saved = await onAdd(project.id, selected)
-    setBusy(false)
-    if (saved) {
-      setSelected('')
-      setMessage(t('projects.memberAdded'))
-    } else {
-      setMessage(t('common.actionFailed'))
+  async function markAllNoticesRead(){
+    try{
+      await notificationsApi.markAllRead()
+      setServerNotices(prev=>prev.map(n=>({...n,read:true})))
+      setServerUnreadCount(0)
+      setNotices(prev=>prev.map(n=>n.target===actor?.id?{...n,read:true}:n))
+      setNotificationError('')
+    }catch(error){setNotificationError(errorText(error))}
+  }
+  function persistAttendance(_entry:Entry){ throw Error('لم يتم توفير Endpoint حفظ الحضور من Backend بعد.') }
+  function persistCorrection(_entry:Correction){ throw Error('لم يتم توفير Endpoint تصحيح الحضور من Backend بعد.') }
+  function persistProject(_entry:Project){ throw Error('لم يتم توفير Endpoint حفظ المشاريع من Backend بعد.') }
+  const hrGroups=legacyGroups.filter(g=>manager||(hr&&g.title==='التوظيف والاستقطاب'))
+  const showLegacy=hrGroups.some(g=>g.items.some(([key])=>key===page))||(manager&&page==='orgUnits')
+  const own=`/profile/${actor.employeeId}`
+  const visible=requestsActorId===actor.id?requests.filter(r=>canRead(actor,r)):[]
+  const tasks=visible.filter(r=>actions(actor,r).length)
+  const alerts=[...serverNotices,...notices].filter(n=>{
+    if(n.target!==actor.id)return false
+    const [unit,rid,view,tid]=n.path.split('/').slice(1)
+    if(unit==='attendance')return attendanceAccess&&(rid==='correction'
+      ? corrections.some(c=>c.id===view&&correctionScope(actor,employees,c))
+      : records.attendance.some(e=>e.id===rid&&e.employeeId&&attendanceScope(actor,employees,e.employeeId,projects)))
+    if(unit==='services'||unit==='claims'){
+      const item=services.find(r=>unitOf(r)===unit&&r.id===view)
+      return !!item&&(rid==='mine'?item.owner===actor.id:rid==='assigned'&&(canAct(actor,item,employees,projects)||canPay(actor,item,employees)||reviewHistory(actor,item,employees,projects)))
     }
-  }
-  const removeMember = async (name: string) => {
-    if (busy) return
-    setBusy(true)
-    const saved = await onRemove(project.id, name)
-    setBusy(false)
-    setMessage(t(saved ? 'projects.memberRemoved' : 'common.actionFailed'))
-  }
-  return <div className="detail-grid single-column">
-    <section className="surface panel-card">
-      <div className="section-head"><div><span className="section-kicker">{t('projects.memberRoles')}</span><h2>{t('projects.teamForProject', { name: project.name })}</h2></div></div>
-      <p className="dashboard-data-note">{t('projects.teamDemoNote')}</p>
-      <div className="toolbar">
-        <label className="form-field" style={{ flex: 1 }}>
-          <span>{t('projects.selectMember')}</span>
-          <select value={selected} onChange={(event) => { setSelected(event.target.value); setMessage('') }} disabled={!available.length || busy}>
-            <option value="">{t('projects.selectMember')}</option>
-            {available.map((person) => <option key={person.name} value={person.name}>{person.name} — {tv(person.role)}</option>)}
-          </select>
-        </label>
-        <button className="button button-primary" onClick={addMember} disabled={!selected || busy}><Icon name="plus" size={17} />{t('projects.assignMember')}</button>
-      </div>
-      {message && <p className="dashboard-data-note" role="status">{message}</p>}
-      {members.length ? <div className="team-stack">{members.map((name) => {
-        const person = people.find((item) => item.name === name)
-        if (!person) return null
-        return <div className="team-row" key={name}><Avatar initials={person.initials} color={person.color} /><div><strong>{person.name}</strong><span>{tv(person.role)}</span></div><button className="button button-ghost" onClick={() => removeMember(name)} disabled={busy} aria-label={`${t('projects.removeMember')}: ${person.name}`}>{t('projects.removeMember')}</button></div>
-      })}</div> : <p className="dashboard-empty">{t('projects.noTeamMembers')}</p>}
-    </section>
-  </div>
-}
-
-function FinancePanel({ project }: { project: Project }) {
-  const { t, tv, lang } = usePreferences()
-  const money = (amount: number) => formatCurrency(amount, tv(project.currency), lang)
-  return <div className="detail-grid single-column"><section className="surface panel-card"><div className="section-head"><div><span className="section-kicker">{t('projects.financePanelTitle')}</span><h2>{t('projects.budgetMonitor')}</h2></div><span className="ghost-label">{t('common.demoData')}</span></div><div className="finance-stat-grid"><div><span>{t('projects.budgetLabel')}</span><strong>{money(project.budget)}</strong></div><div><span>{t('projects.spentToDate')}</span><strong>{money(project.spent)}</strong></div><div><span>{t('projects.remaining')}</span><strong>{money(project.budget - project.spent)}</strong></div><div><span>{t('projects.budgetUsage')}</span><strong>{project.budget > 0 ? Math.round((project.spent / project.budget) * 100) : 0}%</strong></div></div><p className="dashboard-data-note"><strong>{t('projects.teamCost')}: </strong>{t('projects.teamCostUnavailable')}</p><p className="dashboard-data-note">{t('projects.budgetApprovalUnavailable')}</p></section></div>
-}
-
-function FilesPanel() {
-  const { t } = usePreferences()
-  return <div className="detail-grid"><section className="surface panel-card"><div className="section-head"><div><span className="section-kicker">{t('projects.documents')}</span><h2>{t('projects.projectFiles')}</h2></div><div className="disabled-action"><span className="muted-text">{t('projects.fileUploadUnavailable')}</span><button className="button button-primary" disabled><Icon name="plus" size={17} /> {t('projects.uploadFile')}</button></div></div><p className="dashboard-empty">{t('projects.filesUnavailable')}</p></section><section className="surface panel-card"><div className="section-head"><div><span className="section-kicker">{t('projects.audit')}</span><h2>{t('projects.recentActivity')}</h2></div></div><p className="dashboard-empty">{t('projects.auditUnavailable')}</p></section></div>
-}
-
-function ReportsPage({ projects, tasks, requests }: { projects: Project[]; tasks: TaskItem[]; requests: RequestItem[] }) {
-  const { t, tv } = usePreferences()
-  const countOf = (values: string[], value: string) => values.filter((v) => v === value).length
-  const projectStatuses: ProjectStatus[] = ['مخطط', 'قيد التنفيذ', 'متوقف مؤقتًا', 'مكتمل']
-  const taskStatuses: TaskStatus[] = ['لم تبدأ', 'قيد التنفيذ', 'منجز']
-  const requestStatuses: RequestStatus[] = ['بانتظار المراجعة', 'معاد للتعديل', 'مقبول', 'مرفوض']
-  const currencies = [...new Set(projects.map((p) => p.currency))]
-  const budgetRows = currencies.map((currency) => {
-    const list = projects.filter((p) => p.currency === currency)
-    const budget = list.reduce((sum, p) => sum + p.budget, 0)
-    const spent = list.reduce((sum, p) => sum + p.spent, 0)
-    return { currency, budget, spent, remaining: budget - spent }
+    if(unit==='projects'){
+      const p=projects.find(item=>item.id===rid)
+      return projectAccess&&!!p&&readsProject(actor,p)&&(!tid||view!=='tasks'||projectTasks(actor,p).some(t=>t.id===tid))
+    }
+    if(unit==='request')return !!n.serverId||visible.some(r=>r.entry.id===rid)
+    return true
   })
-  const Summary = ({ title, rows, total }: { title: string; rows: ReactElement[]; total: number }) => (
-    <section className="surface projects-table-card report-card"><h2 className="report-title">{title}</h2><div className="table-wrap"><table className="projects-table"><thead><tr><th>{t('table.status')}</th><th>{t('reports.count')}</th></tr></thead><tbody>{rows}<tr><td><strong>{t('reports.total')}</strong></td><td><strong>{fmtNum(total)}</strong></td></tr></tbody></table></div></section>
-  )
-  return <div className="page">
-    <PageHeader eyebrow={t('reports.eyebrow')} title={t('reports.title')} description={t('reports.desc')} />
-    <p className="ghost-label">{t('common.demoData')}</p>
-    <div className="report-grid">
-      <Summary title={t('reports.projectsByStatus')} total={projects.length} rows={projectStatuses.map((s) => <tr key={s}><td><StatusBadge status={s} /></td><td>{fmtNum(countOf(projects.map((p) => p.status), s))}</td></tr>)} />
-      <Summary title={t('reports.tasksByStatus')} total={tasks.length} rows={taskStatuses.map((s) => <tr key={s}><td><StatusBadge status={s} /></td><td>{fmtNum(countOf(tasks.map((x) => x.status), s))}</td></tr>)} />
-      <Summary title={t('reports.requestsByStatus')} total={requests.length} rows={requestStatuses.map((s) => <tr key={s}><td><StatusBadge status={s} /></td><td>{fmtNum(countOf(requests.map((x) => x.status), s))}</td></tr>)} />
-    </div>
-    <section className="surface projects-table-card report-card"><h2 className="report-title">{t('reports.budgets')}</h2><div className="table-wrap"><table className="projects-table"><thead><tr><th>{t('reports.currency')}</th><th>{t('reports.budget')}</th><th>{t('reports.spent')}</th><th>{t('reports.remaining')}</th></tr></thead><tbody>{budgetRows.map((row) => <tr key={row.currency}><td>{row.currency}</td><td>{formatCurrency(row.budget, row.currency)}</td><td>{formatCurrency(row.spent, row.currency)}</td><td>{formatCurrency(row.remaining, row.currency)}</td></tr>)}</tbody></table></div></section>
-  </div>
-}
-
-function TasksPage({ tasks, people, onStatusChange, onAssignOwner }: {
-  tasks: TaskItem[]
-  people: TeamMember[]
-  onStatusChange: (id: number, status: TaskStatus) => void
-  onAssignOwner: (id: number, owner: string) => Promise<boolean>
-}) {
-  const { t, tv } = usePreferences()
-  const [query, setQuery] = useState('')
-  const [assignmentTask, setAssignmentTask] = useState<TaskItem | null>(null)
-  const lastRun = useRef({ key: '', at: 0 })
-  const runOnce = (key: string, fn: () => void) => { const now = Date.now(); if (lastRun.current.key === key && now - lastRun.current.at < 600) return; lastRun.current = { key, at: now }; fn() }
-  const [filter, setFilter] = useState<'الكل' | TaskStatus>('الكل')
-  const statuses: Array<'الكل' | TaskStatus> = ['الكل', 'لم تبدأ', 'قيد التنفيذ', 'منجز']
-  const normalizedQuery = query.trim().toLocaleLowerCase()
-  const filtered = useMemo(() => tasks.filter((task) => (filter === 'الكل' || task.status === filter) && `${task.title} ${task.owner}`.toLocaleLowerCase().includes(normalizedQuery)), [tasks, query, filter, normalizedQuery])
-  const nextAction = (status: TaskStatus): { label: string; to: TaskStatus } => status === 'لم تبدأ' ? { label: t('action.start'), to: 'قيد التنفيذ' } : status === 'قيد التنفيذ' ? { label: t('action.finish'), to: 'منجز' } : { label: t('action.reopen'), to: 'قيد التنفيذ' }
-  return <div className="page">
-    <PageHeader eyebrow={t('tasks.eyebrow')} title={t('tasks.title')} description={t('tasks.desc')} />
-    <div className="toolbar"><div className="search-field"><Icon name="search" size={18} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t('tasks.search')} aria-label={t('tasks.search')} /></div><div className="toolbar-actions"><button className="button button-ghost" onClick={() => { setQuery(''); setFilter('الكل') }} disabled={!query && filter === 'الكل'}><Icon name="refresh" size={17} />{t('action.clearFilters')}</button></div></div>
-    <p className="dashboard-data-note">{t('tasks.assignmentPreview')} {t('tasks.projectLinkUnavailable')}</p>
-    <div className="filter-panel"><span>{t('status.label')}</span>{statuses.map((item) => <button key={item} onClick={() => setFilter(item)} className={`filter-chip ${filter === item ? 'filter-chip-active' : ''}`}>{tv(item)}</button>)}</div>
-    <div className="list-summary"><span><strong>{fmtNum(filtered.length)}</strong> {t('tasks.visibleCount')} <span className="dot-separator">•</span> {t('common.demoData')}</span></div>
-    <section className="surface projects-table-card"><div className="table-wrap"><table className="projects-table"><thead><tr><th>{t('table.task')}</th><th>{t('table.owner')}</th><th>{t('table.priority')}</th><th>{t('table.due')}</th><th>{t('table.status')}</th><th>{t('table.action')}</th></tr></thead><tbody>{filtered.length ? filtered.map((task) => { const action = nextAction(task.status); return <tr key={task.id}><td><strong>{task.title}</strong></td><td><div className="row-actions"><span>{task.owner}</span><button className="button button-ghost" onClick={() => setAssignmentTask(task)}>{t('tasks.assign')}</button></div></td><td><span className="priority-label"><span className={`priority-dot priority-${task.priority}`} /> {tv(task.priority)}</span></td><td><span className="muted-text">{task.date}</span></td><td><StatusBadge status={task.status} /></td><td><button className="button button-ghost" onClick={() => runOnce(`task-${task.id}`, () => onStatusChange(task.id, action.to))} aria-label={`${action.label}: ${task.title}`}>{action.label}</button></td></tr> }) : <tr><td colSpan={6}><EmptyState onReset={() => { setQuery(''); setFilter('الكل') }} /></td></tr>}</tbody></table></div></section>
-    {assignmentTask && <TaskAssignmentDialog task={assignmentTask} people={people} onClose={() => setAssignmentTask(null)} onSave={onAssignOwner} />}
-  </div>
-}
-
-function TaskAssignmentDialog({ task, people, onClose, onSave }: {
-  task: TaskItem
-  people: TeamMember[]
-  onClose: () => void
-  onSave: (id: number, owner: string) => Promise<boolean>
-}) {
-  const { t, tv } = usePreferences()
-  const [owner, setOwner] = useState(task.owner)
-  const [saving, setSaving] = useState(false)
-  const [error, setError] = useState('')
-  const submit = async (event: FormEvent) => {
-    event.preventDefault()
-    if (saving) return
-    if (!people.some((person) => person.name === owner)) {
-      setError(t('tasks.assigneeRequired'))
-      return
+  const unread=serverUnreadCount+alerts.filter(n=>!n.serverId&&!n.read).length
+  const request=visible.find(r=>r.entry.id===id)
+  const employee=employees.find(e=>e.id===id&&(hr||e.id===actor.employeeId))
+  const employeeAccount=users.find(a=>a.employeeId===employee?.id)
+  const linked=requests.find(r=>r.employeeId===employee?.id)
+  const letter=letters.find(l=>l.accountId===employeeAccount?.id&&l.kind==='activate'&&!l.used&&l.expires>Date.now())
+  const invitedAccounts=hr?visible.flatMap(r=>{
+    const person=r.employeeId&&employees.find(e=>e.id===r.employeeId)
+    const account=person&&users.find(a=>a.employeeId===person.id)
+    if(!person||!account)return []
+    const sent=letters.some(l=>l.accountId===account.id&&l.kind==='activate'&&!l.used&&l.expires>Date.now())
+    return [{person,r,active:!!account.password,state:account.password?'نشط':sent?'بانتظار تفعيل الدعوة':'بانتظار إرسال الدعوة'}]
+  }):[]
+  const visibleEmployees=hr?employees:employees.filter(e=>e.id===actor.employeeId)
+  const orgNames=[...new Set(visibleEmployees.map(e=>e.dept))]
+  const openRequest=(rid:string)=>go(`/request/${rid}`)
+  const openProfile=(eid:string)=>go(`/profile/${eid}`)
+  const editDraft=(rid:string)=>{setEditingRequisitionId(Number(rid));setDialog('new')}
+  const pass=(name:string,d:string,s:string)=>name.toLowerCase().includes(query.trim().toLowerCase())&&(!dept||d===dept)&&(!status||s===status)
+  const filterProps={query,setQuery,dept,setDept,status,setStatus,orgNames:hr?orgNames:[...new Set(visible.map(r=>r.entry.dept))]}
+  const nav=[
+    {title:'نظرة عامة',items:[['/dashboard',roles[actor.role][1],'grid'],['/notifications','الإشعارات','bell']]},
+    {title:'مساحة العمل',items:[...(workflow?[['/requests','طلبات الاحتياج','clipboard'],['/inbox',actor.role==='ExecutiveApprover'?'صندوق الاعتماد':'مهامي','inbox']]:[]),...(actor.role==='ExecutiveApprover'?[['/decisions','سجل القرارات','checkcircle']]:[]),...(hr?[['/directory','دليل الموظفين','users'],['/activation-status','متابعة تفعيل الحسابات','file']]:[]),...(admin?[['/system','حالة التكامل','shield'],['/access-history','سجل تغييرات الإتاحة','file']]:[])]},
+    {title:'معاملات الموظفين',items:[['/services','الطلبات','clipboard'],...(actor.role==='Employee'||reviewUnit(actor,'claims')||canConsult(actor)?[['/claims','المطالبات','file']]:[])]},
+    {title:'وحدات التشغيل',items:[...(attendanceAccess?[['/attendance',actor.role==='Employee'?'حضوري':actor.role==='TeamLead'?'حضور الفريق':actor.role==='DepartmentHead'?'حضور القسم':actor.role==='ProjectManager'?'حضور أعضاء المشاريع':actor.role==='FinanceManager'?'أثر الحضور على الرواتب':'الحضور والانصراف','clock']]:[]),...(projectAccess?[['/projects',actor.role==='FinanceManager'?'مالية المشاريع':'المشاريع','briefcase'],...(actor.role!=='FinanceManager'?[['/projects/tasks',actor.role==='Employee'?'مهامي':actor.role==='TeamLead'?'مهام الفريق':'مهام المشاريع','clipboard']]:[])]:[]),...(admin?[['/module-settings','إعدادات الوحدات','shield']]:[])]},
+    ...hrGroups.map(g=>({title:g.title,items:g.items.map(([key,label,icon])=>[`/${key}`,label,icon])})),
+    {title:'حسابي',items:[[own,'ملفي الوظيفي','file'],['/password','تغيير كلمة المرور','shield']]},
+  ].filter(g=>g.items.length)
+  function persistService(item:Service) {
+    setServices(prev=>prev.some(r=>r.id===item.id)?prev.map(r=>r.id===item.id?item:r):[item,...prev])
+    const unit=unitOf(item), next=nextStep(item)
+    if(next)notify(next.assignee,`معاملة محالة إليك: ${item.title}`,`/${unit}/assigned/${item.id}`)
+    if(item.state==='approved'&&unit==='claims'&&next===undefined) {
+      const finance=item.steps.find(s=>s.role==='FinanceManager'&&s.action==='verify')
+      if(finance)notify(finance.assignee,`مطالبة بانتظار الصرف: ${item.title}`,`/claims/assigned/${item.id}`)
     }
-    setSaving(true)
-    const saved = await onSave(task.id, owner)
-    setSaving(false)
-    if (saved) onClose()
-    else setError(t('common.actionFailed'))
+    notify(item.owner,`تحديث حالة المعاملة: ${item.title}`,`/${unit}/mine/${item.id}`)
   }
-  return <div className="modal-backdrop" role="presentation">
-    <div className="modal" role="dialog" aria-modal="true" aria-labelledby="task-assignment-title">
-      <div className="modal-head"><div><span className="section-kicker">{t('common.demoData')}</span><h2 id="task-assignment-title">{t('tasks.assignTitle')}</h2><p>{task.title}</p></div><button className="icon-button" onClick={onClose} aria-label={t('action.close')} disabled={saving}><Icon name="close" /></button></div>
-      <form onSubmit={submit}>
-        <label className="form-field form-field-wide"><span>{t('tasks.assigneeLabel')}</span><select value={owner} onChange={(event) => { setOwner(event.target.value); setError('') }} disabled={saving}>{people.map((person) => <option key={person.name} value={person.name}>{person.name} — {tv(person.role)}</option>)}</select></label>
-        <p className="dashboard-data-note">{t('tasks.assignmentPreview')}</p>
-        {error && <div className="form-error" role="alert"><Icon name="alert" size={17} />{error}</div>}
-        <div className="modal-actions"><button type="button" className="button button-ghost" onClick={onClose} disabled={saving}>{t('action.cancel')}</button><button type="submit" className="button button-primary" disabled={saving || owner === task.owner}><Icon name="check" size={17} />{t('tasks.saveAssignment')}</button></div>
+  function render(){
+    if(page==='services'||page==='claims'){
+      if(page==='claims'&&actor!.role!=='Employee'&&!reviewUnit(actor!,page)&&!canConsult(actor!))return <Empty><p role="alert">الصفحة غير متاحة لهذا الدور في العرض.</p></Empty>
+      return <Services key={path} unit={page} actor={actor!} path={path} rows={services} people={employees} projects={projects} go={go} save={persistService} toast={setToast}/>
+    }
+    if((sub!==undefined&&!['attendance','projects'].includes(page))||(id!==undefined&&!showLegacy&&!['attendance','projects','request','directory','profile'].includes(page)))return <Empty><p role="alert">الصفحة غير متاحة لهذا الدور في العرض.</p></Empty>
+    if(page==='attendance'&&attendanceAccess)return <Attendance key={path} actor={actor!} path={path} people={employees} accounts={users} rows={records.attendance ?? []} corrections={corrections} rules={rules} projects={projects} go={go} save={persistAttendance} saveCorrection={persistCorrection} updateRules={(_next: typeof rules) => { throw Error('لم يتم توفير Endpoint إعدادات التشغيل من Backend بعد.') }} notify={notify} toast={setToast}/>
+    if(page==='projects'&&projectAccess)return <Projects key={path} actor={actor!} path={path} people={employees} accounts={users} projects={projects} go={go} save={persistProject} notify={notify} toast={setToast}/>
+    if(page==='module-settings'&&admin)return <OperationsSettings actor={actor!} rules={rules} update={next=>{setRules(next);setToast('تم تحديث صلاحيات الوصول في جلسة المستخدم.')}}/>
+    if(page==='dashboard'&&!id)return <RoleDashboard actor={actor!} people={employees} requests={visible} rows={records.attendance ?? []} corrections={corrections} projects={projects} services={services} rules={rules} notices={alerts} attendance={attendanceAccess} projectsEnabled={projectAccess} pendingInvitations={invitedAccounts.filter(a=>!a.active).length} go={go} newRequest={()=>{setEditingRequisitionId(undefined);setDialog('new')}} canCreateRequest={canCreateRequest} hrDashboard={hrDashboard} clock={()=>{if(attendanceAccess&&actor?.role==='Employee')setOperation(clockDialog(actor,employees.find(e=>e.id===actor.employeeId),(records.attendance ?? []).find(e=>e.employeeId===actor.employeeId&&e.day===isoDay()),rules,persistAttendance,setToast))}}/>
+    if(page==='access-history'&&admin&&!id)return <><Heading title="سجل تغييرات الإتاحة" desc="إجراءات جلسة المستخدم فقط، وليست سجل تدقيق للخادم."/><History events={[...rules.accessHistory].reverse()}/></>
+    if(page==='activation-status'&&hr&&!id)return <><Heading title="متابعة تفعيل الحسابات" desc="حالة الحسابات المرتبطة بالتعيينات المحلية؛ الدعوات لا تُرسل بالبريد." action={<button className={secondary} onClick={()=>go(params.has('pending')?'/activation-status':'/activation-status?pending=1')}>{params.has('pending')?'عرض كل الحسابات':'عرض غير المفعّلة فقط'}</button>}/><Table headers={['الموظف','طلب التعيين','حالة الحساب','الإجراء']} rows={invitedAccounts.filter(a=>!params.has('pending')||!a.active).map(({person,r,state})=>[person.name,<button className={secondary} onClick={()=>openRequest(r.entry.id)}>{r.entry.name}</button>,<Badge status={state}/>,<button className={secondary} onClick={()=>go(`/profile/${person.id}?tab=account`)}>الحساب والدعوة</button>])}/></>
+    if(page==='decisions'&&actor?.role==='ExecutiveApprover'&&!id){
+      const decision=params.get('decision')
+      return <><Heading title="سجل القرارات التنفيذية" desc="الطلبات المعتمدة والمرفوضة ضمن إسناد حسابك فقط." action={<button className={secondary} onClick={()=>go('/decisions')}>كل القرارات</button>}/><RequestList rows={visible.filter(r=>['approved','rejected'].includes(r.stage)&&(!decision||r.stage===decision))} open={openRequest}/></>
+    }
+    if((page==='requests'||page==='inbox')&&workflow){
+      const reviewOnly=page==='inbox'&&hr&&params.get('review')==='1'
+      const items=page==='inbox'?(reviewOnly?tasks.filter(r=>actor&&actions(actor,r).length):tasks):visible
+      if(reviewOnly)return <><Heading title="مراجعات التوظيف المسندة" desc="طلبات الاحتياج التي تنتظر مراجعة هذا الحساب." action={<button className={secondary} onClick={()=>go('/inbox')}>كل المهام</button>}/><RequestList rows={items} open={openRequest}/></>
+      const requestRows=items.filter(item=>
+        `${item.entry.name} ${item.entry.person} ${item.entry.id}`.toLowerCase().includes(query.trim().toLowerCase())
+        && (!dept||item.entry.dept===dept)
+        && (!status||item.entry.status===status||stages[item.stage]===status))
+      const requestStatuses=[...new Set(items.map(item=>item.entry.status))]
+      return <><Heading title={page==='inbox'&&actor?.role==='ExecutiveApprover'?'صندوق الاعتماد':routeNames[page]} desc={page==='inbox'?'الإجراءات المتاحة لهذا الحساب حسب الإسناد والمرحلة.':'تابع طلب الاحتياج ومساره التنفيذي.'} action={canCreateRequest&&<button className={primary} onClick={()=>{setEditingRequisitionId(undefined);setDialog('new')}}><Icon name="plus" size={16}/>طلب احتياج جديد</button>}/>{requestLoadError&&<div role="alert" className={errorStyle}>{requestLoadError}<button className={`${secondary} ms-2`} onClick={()=>setRequestRefresh(value=>value+1)}>إعادة المحاولة</button></div>}{requestLoading&&!items.length?<p role="status" aria-busy="true"><BusyMark/> جارٍ تحميل الطلبات…</p>:<><Filters {...filterProps} statuses={requestStatuses}/><RequestList key={`${page}/${query}/${dept}/${status}`} rows={requestRows} open={openRequest}/></>}</>
+    }
+    if(page==='request'&&!request&&actor)return requestDetailLoading?<p role="status" aria-busy="true"><BusyMark/> جارٍ تحميل تفاصيل الطلب…</p>:<div role="alert" className={errorStyle}>{requestLoadError||'الطلب غير موجود أو لا يمكن عرضه لهذا الحساب.'}<button className={`${secondary} ms-2`} onClick={()=>setRequestRefresh(value=>value+1)}>إعادة المحاولة</button></div>
+    if(page==='request'&&request&&actor)return <>{requestLoadError&&<div role="alert" className={errorStyle}>{requestLoadError}<button className={`${secondary} ms-2`} onClick={()=>setRequestRefresh(value=>value+1)}>إعادة المحاولة</button></div>}<RequestDetails key={id} {...{actor,request,go}} editDraft={()=>editDraft(id)} onDecision={async (s,n,d)=>{
+      const requisitionId=Number(request.entry.id)
+      if(!Number.isFinite(requisitionId)) throw Error('معرّف الطلب غير صالح.')
+      let updated:JobRequisitionResponse
+      if(s==='executive')updated=await requisitionsApi.approve(requisitionId)
+      else if(s==='returned')updated=await requisitionsApi.requestChanges(requisitionId,n)
+      else if(s==='rejected')updated=await requisitionsApi.reject(requisitionId,n)
+      else if(s==='approved')updated=await requisitionsApi.activate(requisitionId)
+      else if(s==='hr')updated=await requisitionsApi.submit(requisitionId)
+      else throw Error('الإجراء غير مدعوم.')
+      setRequests(prev=>prev.map(item=>item.entry.id===String(updated.id)?mapRequisition(updated,actor):item))
+      setRequestsActorId(actor.id)
+      setRequestLoadError('')
+      setNotificationRefresh(value=>value+1)
+      setToast('تم تنفيذ الإجراء على Backend وتحديث الطلب.')
+    }}/></>
+    if(page==='directory'&&hr){
+      const filtered=employees.filter(e=>pass(`${e.name} ${e.id} ${e.job} ${e.email}`,e.dept,e.status))
+      return <><Heading title="دليل الموظفين" desc="ابحث في ملفات الموظفين الحالية واعرض بياناتهم."/><Filters {...filterProps} statuses={['نشط','غير نشط']}/><Table key={`${query}/${dept}/${status}`} headers={['الموظف','الإدارة','المسمى الوظيفي','الحالة','الإجراء']} sortValues={filtered.map(e=>[e.name,e.dept,e.job,e.status])} rows={filtered.map((e,i)=>[<span className="flex items-center gap-2"><Avatar name={e.name} i={i}/><span><strong className="block">{e.name}</strong><bdi className="text-muted">{e.id}</bdi></span></span>,e.dept,e.job,<Badge status={e.status}/>,<button className={secondary} onClick={()=>openProfile(e.id)}>فتح الملف</button>])}/></>
+    }
+    if(page==='profile'&&employee)return <Profile key={path} accountTab={params.get('tab')==='account'} {...{employee,letter,go}} attendanceLink={attendanceAccess&&attendanceScope(actor!,employees,employee.id)} projectsLink={projectAccess&&employee.id===actor!.employeeId&&actor!.role!=='FinanceManager'} records={manager?reportRecords:undefined} account={employeeAccount} request={linked} back={hr} canInvite={hr&&!!linked&&!!employeeAccount&&!employeeAccount.password} invite={async()=>{if(!hr||!linked||!employeeAccount||employeeAccount.password)throw Error('إرسال الدعوة غير متاح.');const l=makeLetter(employeeAccount,'activate');setLetters(prev=>[l,...prev.map(x=>x.kind==='activate'&&x.accountId===l.accountId?{...x,used:true}:x)]);setToast('تم إصدار الدعوة في حالة الدعوة من Backend فقط.')}}/>
+    if(page==='notifications')return <><Heading title="الإشعارات" desc={`${unread} غير مقروءة · تحديثات مساحة العمل`} action={unread>0&&<button className={secondary} onClick={()=>void markAllNoticesRead()}>تحديد الكل كمقروء</button>}/>{notificationError&&<div role="alert" className={errorStyle}>{notificationError}<button className={`${secondary} ms-2`} onClick={()=>setNotificationRefresh(value=>value+1)}>إعادة المحاولة</button></div>}{notificationLoading&&!alerts.length?<p role="status" aria-busy="true"><BusyMark/> جارٍ تحميل الإشعارات…</p>:alerts.length?<div className={`${panel} divide-y divide-line`}>{alerts.map(n=><button key={n.id} className="flex min-h-14 w-full items-center justify-between gap-3 px-4 py-2 text-start hover:bg-canvas" onClick={async()=>{if(n.serverId){try{await notificationsApi.markRead(n.serverId);setServerNotices(prev=>prev.map(item=>item.id===n.id?{...item,read:true}:item));if(!n.read)setServerUnreadCount(count=>Math.max(0,count-1))}catch(error){setNotificationError(errorText(error));return}}else setNotices(prev=>prev.map(item=>item.id===n.id?{...item,read:true}:item));go(n.path)}}><span><strong>{n.text}</strong><span className="block text-muted">{n.date}{!n.read?' · غير مقروء':''}</span></span><Icon name="arrow" size={16}/></button>)}</div>:<Empty>لا توجد إشعارات لهذا الحساب.</Empty>}</>
+    if(page==='password'&&actor)return <section className={`${panel} max-w-xl space-y-5 p-5`}><Heading title="تغيير كلمة المرور" desc="أكّد كلمة المرور الحالية قبل تعيين كلمة مرور أخرى."/ ><Form action="حفظ كلمة المرور" submit={async d=>{if(val(d,'current')!==actor.password)throw Error('كلمة المرور الحالية غير صحيحة.');newPassword(d);throw Error('لم يتم توفير Endpoint تغيير كلمة المرور من Backend بعد.')}}><PasswordFields change/></Form></section>
+    if(page==='system'&&actor?.role==='SystemAdmin')return <SystemStates/>
+    if(showLegacy)return <HrWorkspace key={page} page={page} recordId={id} employees={employees} records={reportRecords} hires={visible.filter(r=>r.employeeId).map(r=>r.entry.dept)} notify={setToast} navigate={(key,rid)=>go(`/${key}${rid?`/${rid}`:''}`)} openDepartment={d=>go(`/directory/${encodeURIComponent(d)}`)}/>
+    return <Empty><p role="alert">الصفحة غير موجودة أو غير متاحة لهذا الدور في العرض.</p><button className={secondary} onClick={()=>go('/dashboard')}>العودة إلى اللوحة</button></Empty>
+  }
+  const pageLabel=page==='payroll'&&!showLegacy || page==='projects'&&!projectAccess
+    ? 'مساحة العمل'
+    : page==='projects'&&actor.role==='FinanceManager'
+      ? 'مالية المشاريع'
+      : routeNames[page]??'مساحة العمل'
+  const destinations=destination.trim()?nav.flatMap(group=>group.items).filter(([,label])=>label.includes(destination.trim())).slice(0,7):[]
+  const closeNav=()=>{setMenu(false);requestAnimationFrame(()=>menuButton.current?.focus())}
+  return <div className="min-h-screen lg:grid lg:grid-cols-[240px_minmax(0,1fr)]">
+    <a href="#hr-main" onClick={e=>{e.preventDefault();main.current?.focus()}} className="sr-only focus:not-sr-only focus:fixed focus:start-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-surface focus:p-3">انتقل إلى المحتوى</a>
+    {menu&&<div aria-hidden="true" className="fixed inset-0 z-30 bg-night/75 backdrop-blur-[2px] lg:hidden" onClick={closeNav}/>}
+    <aside id="navigation" ref={mobileNav} onKeyDown={e=>{
+      if(!menu)return
+      if(e.key==='Escape'){e.stopPropagation();closeNav()}
+      if(e.key==='Tab'){
+        const controls=mobileNav.current?.querySelectorAll('button')
+        if(!controls?.length)return
+        const first=controls[0],last=controls[controls.length-1]
+        if(e.shiftKey&&e.target===first){e.preventDefault();last.focus()}
+        if(!e.shiftKey&&e.target===last){e.preventDefault();first.focus()}
+      }
+    }} className={`${menu?'flex':'hidden lg:flex'} fixed inset-y-0 start-0 z-40 w-[min(85vw,240px)] flex-col border-e border-line bg-night text-ink lg:sticky lg:top-0 lg:h-dvh`}>
+      <div className="flex min-h-[72px] shrink-0 items-center justify-between border-b border-line px-4"><button ref={navStart} className="rounded-lg py-1 text-start" onClick={()=>go('/dashboard')}><Logo/></button><button className={`${secondary} px-0 lg:hidden`} aria-label="إغلاق التنقل" onClick={closeNav}><Icon name="close" size={17}/></button></div>
+      <nav aria-label="التنقل الرئيسي" className="min-h-0 grow space-y-5 overflow-y-auto overscroll-contain px-3 py-5">{nav.map(g=><section className="space-y-0.5" key={g.title}><h2 className="mb-1 px-3 font-medium text-muted">{g.title}</h2>{g.items.map(([url,label,icon])=>{const active=route===url||(url===`/${page}`&&!route.startsWith('/projects/tasks'))||(url==='/requests'&&page==='request')||(url==='/directory'&&page==='profile'&&route!==own)||(url==='/organization'&&page==='orgUnits')||(url==='/projects/tasks'&&route.startsWith('/projects/tasks/'));return <button aria-current={active?'page':undefined} key={url} className={`relative flex min-h-11 w-full items-center gap-2.5 rounded-xl px-3 text-start font-medium transition-colors focus-visible:-outline-offset-2 ${active?'bg-wash font-bold text-brand':'text-[#c8d0e6] hover:bg-raised'}`} onClick={()=>go(url)}>{active&&<span className="absolute inset-y-2.5 start-0 w-[3px] rounded-full bg-brand"/>}<Icon name={icon} size={18}/><span className="grow">{label}</span>{url==='/inbox'&&tasks.length>0&&<span className="rounded-full bg-[#352c60] px-2 text-xs">{tasks.length}</span>}</button>})}</section>)}</nav>
+      <div className="shrink-0 border-t border-line p-3"><button className="flex min-h-11 w-full items-center gap-2.5 rounded-xl px-2 text-start hover:bg-raised" onClick={()=>go(own)}><Avatar name={actor.name}/><span><strong className="block">{actor.name}</strong><span className="text-muted">{roles[actor.role][0]}</span></span></button><button className="flex min-h-11 w-full items-center gap-2.5 rounded-xl px-2 text-start text-muted hover:bg-raised" onClick={signOut}><Icon name="logout" size={18}/>تسجيل الخروج / تبديل الدور</button></div>
+    </aside>
+    <div className="min-w-0" inert={menu||undefined}><header className="sticky top-0 z-20 border-b border-line bg-night/95 backdrop-blur-xl"><div className="mx-auto flex min-h-[72px] max-w-[1560px] items-center justify-between gap-3 px-3 py-2 sm:px-7">
+      <div className="flex min-w-0 items-center gap-2.5"><button ref={menuButton} className={`${secondary} px-0 lg:hidden`} aria-label="فتح التنقل" aria-expanded={menu} aria-controls="navigation" onClick={()=>setMenu(true)}><Icon name="menu" size={18}/></button><span className="hidden items-center gap-2 text-muted xl:inline-flex"><Icon name="grid" size={16}/>مساحة العمل<Icon name="chevron" size={14} className="rotate-180"/></span><span className="font-semibold wrap-anywhere">{pageLabel}</span></div>
+      <form role="search" className="relative hidden w-full max-w-[320px] sm:block" onSubmit={e=>{e.preventDefault();if(destinations[0])go(destinations[0][0])}} onKeyDown={e=>{if(e.key==='Escape'){setDestination('');searchInput.current?.focus()}}}>
+        <Icon name="search" size={17} className="pointer-events-none absolute start-3 top-3.5 text-muted"/><input ref={searchInput} type="search" value={destination} onChange={e=>setDestination(e.target.value)} className={`${field} border-line bg-raised ps-9`} aria-label="البحث عن صفحة" placeholder="ابحث عن صفحة في مساحة العمل…"/>
+        {destination.trim()&&<div className={`${panel} absolute inset-x-0 top-full mt-2 p-1.5 shadow-raised`}>{destinations.length?destinations.map(([url,label,icon])=><button type="button" key={url} onClick={()=>go(url)} className="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 text-start hover:bg-wash"><Icon name={icon} size={16} className="text-brand"/>{label}</button>):<p role="status" className="p-3 text-muted">لا توجد صفحات مطابقة.</p>}</div>}
       </form>
+      <div className="flex shrink-0 items-center gap-2"><button className={`${secondary} relative px-0`} aria-label={`الإشعارات: ${unread} غير مقروءة`} onClick={()=>go('/notifications')}><Icon name="bell" size={18}/>{unread>0&&<span className="absolute end-2 top-2 size-2 rounded-full bg-gold ring-2 ring-surface"/>}</button><button className="grid min-h-11 min-w-11 place-items-center rounded-xl hover:bg-raised" aria-label={`الملف الوظيفي: ${actor.name}`} onClick={()=>go(own)}><Avatar name={actor.name}/></button></div></div></header>
+      <main id="hr-main" ref={main} tabIndex={-1} className="mx-auto max-w-[1560px] space-y-5 px-3 pb-8 pt-5 sm:px-7 sm:pt-7">{render()}<p className="flex items-start gap-2 border-t border-line pt-4 text-muted"><Icon name="info" size={16} className="mt-0.5 text-mint"/><span>IOMSTO · البيانات معروضة من Backend. تُحدّث بعد نجاح طلب API.</span></p></main>
     </div>
+    {toast&&<div role="status" className="fixed bottom-4 end-4 z-50 flex max-w-[calc(100vw-2rem)] animate-[dialog-in_180ms_ease-out] items-center gap-3 rounded-xl border border-mint/25 bg-night px-4 py-3 text-white shadow-xl"><Icon name="checkcircle" size={20} className="text-mint"/>{toast}</div>}
+    {operation&&<OperationDialog dialog={operation} close={()=>setOperation(undefined)}/>}
+    {dialog==='new'&&canCreateRequest&&<Modal title={editingRequisitionId?'تعديل مسودة طلب الاحتياج':'طلب احتياج وظيفي جديد'} close={()=>{setDialog(null);setEditingRequisitionId(undefined)}}><Form action={editingRequisitionId?'حفظ التعديلات':'حفظ المسودة'} submit={async d=>{
+      if(!actor.departmentId) throw Error('لا يوجد نطاق قسم مخصص لهذا الحساب.')
+      const requestType=val(d,'requestType')
+      if(!isJobRequisitionType(requestType))throw Error('اختر نوع طلب الاحتياج.')
+      const vacancyCount=Number(val(d,'vacancyCount'))
+      if(!Number.isInteger(vacancyCount)||vacancyCount<1)throw Error('أدخل عددًا صحيحًا موجبًا للشواغر.')
+      const payload={requestType,jobTitle:val(d,'title'),vacancyCount,jobDescription:val(d,'detail')}
+      const saved=editingRequisitionId
+        ? await requisitionsApi.update(editingRequisitionId,payload)
+        : await requisitionsApi.create({departmentId:actor.departmentId,...payload})
+      const mapped=mapRequisition(saved,actor)
+      setRequests(prev=>prev.some(item=>item.entry.id===String(saved.id))?prev.map(item=>item.entry.id===String(saved.id)?mapped:item):[mapped,...prev])
+      setRequestsActorId(actor.id)
+      setRequestLoadError('')
+      setDialog(null)
+      setEditingRequisitionId(undefined)
+      openRequest(String(saved.id))
+      setToast(editingRequisitionId?'تم حفظ تعديلات المسودة.':'تم حفظ المسودة. أرسلها للمراجعة من صفحة التفاصيل.')
+    }}><p className={`rounded-lg p-3 ${soft}`}>الإدارة: {actor.departmentName??`قسم ${actor.departmentId}`} · مقدم الطلب: {actor.name}</p><Label name="نوع الطلب"><select autoFocus required name="requestType" defaultValue={requests.find(item=>item.entry.id===String(editingRequisitionId))?.requestType??''} className={field}><option value="" disabled>اختر نوع الطلب</option><option value="INTERNAL">داخلي — تلبية من داخل المنظمة</option><option value="RECRUITMENT">استقطاب خارجي — فتح شاغر</option></select></Label><Label name="المسمى الوظيفي المطلوب"><input required name="title" defaultValue={requests.find(item=>item.entry.id===String(editingRequisitionId))?.entry.name??''} className={field}/></Label><Label name="عدد الشواغر"><input required min="1" step="1" type="number" name="vacancyCount" defaultValue={requests.find(item=>item.entry.id===String(editingRequisitionId))?.entry.values?.vacancyCount??1} className={field}/></Label><Label name="مبررات الاحتياج"><textarea required name="detail" defaultValue={requests.find(item=>item.entry.id===String(editingRequisitionId))?.entry.detail??''} className={`${field} py-2`}/></Label></Form></Modal>}
   </div>
 }
-
-function RequestsPage({ requests, onDecide }: { requests: RequestItem[]; onDecide: (id: string, next: RequestStatus, note?: string) => void }) {
-  const { t, tv } = usePreferences()
-  const lastRun = useRef({ key: '', at: 0 })
-  const runOnce = (key: string, fn: () => void) => { const now = Date.now(); if (lastRun.current.key === key && now - lastRun.current.at < 600) return; lastRun.current = { key, at: now }; fn() }
-  const [query, setQuery] = useState('')
-  const [filter, setFilter] = useState<'الكل' | RequestStatus>('الكل')
-  const [decision, setDecision] = useState<{ id: string; action: 'approve' | 'return' | 'reject' | 'resubmit' } | null>(null)
-  const [note, setNote] = useState('')
-  const [noteError, setNoteError] = useState('')
-  const statuses: Array<'الكل' | RequestStatus> = ['الكل', 'بانتظار المراجعة', 'معاد للتعديل', 'مقبول', 'مرفوض']
-  const normalizedQuery = query.trim().toLocaleLowerCase()
-  const filtered = requests.filter((item) => (filter === 'الكل' || item.status === filter) && `${item.title} ${item.type} ${item.projectCode} ${item.requester}`.toLocaleLowerCase().includes(normalizedQuery))
-  const openDecision = (id: string, action: 'approve' | 'return' | 'reject' | 'resubmit') => { setDecision({ id, action }); setNote(''); setNoteError('') }
-  const confirmDecision = () => {
-    if (!decision) return
-    const requiresNote = decision.action === 'return' || decision.action === 'reject'
-    if (requiresNote && note.trim().length < 5) { setNoteError(t('requests.reasonValidation')); return }
-    const nextStatus: Record<typeof decision.action, RequestStatus> = {
-      approve: 'مقبول',
-      return: 'معاد للتعديل',
-      reject: 'مرفوض',
-      resubmit: 'بانتظار المراجعة',
-    }
-    runOnce(`${decision.id}-${decision.action}`, () => {
-      onDecide(decision.id, nextStatus[decision.action], requiresNote ? note.trim() : undefined)
-      setDecision(null)
-    })
-  }
-  const selectedRequest = decision && requests.find((request) => request.id === decision.id)
-  const decisionTitle = !decision ? '' : decision.action === 'approve' ? t('requests.dialogApproveTitle')
-    : decision.action === 'return' ? t('requests.dialogReturnTitle')
-      : decision.action === 'reject' ? t('requests.dialogRejectTitle')
-        : t('requests.dialogResubmitTitle')
-  return <div className="page">
-    <PageHeader eyebrow={t('requests.eyebrow')} title={t('requests.title')} description={t('requests.desc')} />
-    <p className="dashboard-data-note">{t('requests.demoActionsNote')}</p>
-    <div className="toolbar"><div className="search-field"><Icon name="search" size={18} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t('requests.search')} aria-label={t('requests.search')} /></div><div className="toolbar-actions"><button className="button button-ghost" onClick={() => { setQuery(''); setFilter('الكل') }} disabled={!query && filter === 'الكل'}><Icon name="refresh" size={17} />{t('action.clearFilters')}</button></div></div>
-    <div className="filter-panel"><span>{t('status.label')}</span>{statuses.map((item) => <button key={item} onClick={() => setFilter(item)} className={`filter-chip ${filter === item ? 'filter-chip-active' : ''}`}>{tv(item)}</button>)}</div>
-    <div className="list-summary"><span><strong>{fmtNum(filtered.length)}</strong> {t('requests.visibleCount')} <span className="dot-separator">•</span> {t('common.demoData')}</span></div>
-    <section className="surface projects-table-card"><div className="table-wrap"><table className="projects-table"><thead><tr><th>{t('table.request')}</th><th>{t('table.project')}</th><th>{t('table.requester')}</th><th>{t('table.submitted')}</th><th>{t('table.status')}</th><th>{t('table.action')}</th></tr></thead><tbody>{filtered.length ? filtered.map((item) => <tr key={item.id}><td><div><strong>{item.title}</strong><small className="muted-text">{item.id} · {item.type}</small>{item.decisionNote && <small className="muted-text">{t('requests.decisionNotePrefix')} {item.decisionNote}</small>}</div></td><td>{item.projectCode}</td><td>{item.requester}</td><td><span className="muted-text">{item.submittedAt}</span></td><td><StatusBadge status={item.status} /></td><td>{item.status === 'بانتظار المراجعة' && <div className="row-actions"><button className="button button-primary" onClick={() => openDecision(item.id, 'approve')}>{t('action.approve')}</button><button className="button button-ghost" onClick={() => openDecision(item.id, 'return')}>{t('action.return')}</button><button className="button button-ghost" onClick={() => openDecision(item.id, 'reject')}>{t('action.reject')}</button></div>}{item.status === 'معاد للتعديل' && <button className="button button-ghost" onClick={() => openDecision(item.id, 'resubmit')}>{t('action.resubmit')}</button>}{(item.status === 'مقبول' || item.status === 'مرفوض') && <span className="muted-text">{t('action.finalDecision')}</span>}</td></tr>) : <tr><td colSpan={6}><EmptyState onReset={() => { setQuery(''); setFilter('الكل') }} /></td></tr>}</tbody></table></div></section>
-    {decision && <div className="modal-backdrop" role="presentation"><div className="modal" role="dialog" aria-modal="true" aria-labelledby="decision-title"><div className="modal-head"><div><span className="section-kicker">{t('requests.dialogKicker')}</span><h2 id="decision-title">{decisionTitle}</h2><p>{selectedRequest?.title}</p></div><button className="icon-button" onClick={() => setDecision(null)} aria-label={t('requests.closeDialog')}><Icon name="close" /></button></div>{decision.action === 'return' || decision.action === 'reject' ? <><p className="dashboard-data-note">{t('requests.dialogHint')}</p><label className="form-field form-field-wide"><span>{t('requests.reasonLabel')} <i>*</i></span><textarea value={note} onChange={(event) => { setNote(event.target.value); setNoteError('') }} rows={3} autoFocus /></label></> : <p className="dashboard-data-note">{t('requests.confirmActionHint')}</p>}{noteError && <div className="form-error" role="alert"><Icon name="alert" size={17} />{noteError}</div>}<div className="modal-actions"><button type="button" className="button button-ghost" onClick={() => setDecision(null)}>{t('action.cancel')}</button><button type="button" className="button button-primary" onClick={confirmDecision}>{t('action.confirmDecision')}</button></div></div></div>}
-  </div>
-}
-
-function PreviewFeaturePage({ area }: { area: string }) {
-  const { t, lang } = usePreferences()
-  const [notice, setNotice] = useState<string | null>(null)
-  const isArabic = lang === 'ar'
-  const title = area === 'admin'
-    ? (isArabic ? 'معاينة إدارة النظام' : 'Administration preview')
-    : isArabic ? `معاينة ${area}` : `${area} preview`
-  const actions = area === 'employees'
-    ? (isArabic ? ['إضافة موظف', 'دعوة حساب', 'تصدير القائمة'] : ['Add employee', 'Invite account', 'Export list'])
-    : area === 'projects'
-      ? (isArabic ? ['إنشاء مشروع', 'تعيين مدير', 'تصدير المشاريع'] : ['Create project', 'Assign manager', 'Export projects'])
-      : area === 'tasks'
-        ? (isArabic ? ['إنشاء مهمة', 'تعيين منفذ', 'تغيير الحالة'] : ['Create task', 'Assign owner', 'Change status'])
-        : area === 'finance'
-          ? (isArabic ? ['إنشاء ميزانية', 'تسجيل مصروف', 'تصدير التقرير'] : ['Create budget', 'Record expense', 'Export report'])
-          : (isArabic ? ['عرض التقرير', 'تصدير البيانات', 'تصفية السجل'] : ['View report', 'Export data', 'Filter record'])
-
-  return <div className="page preview-page">
-    <div className="page-header">
-      <div><div className="eyebrow">{isArabic ? 'معاينة آمنة' : 'Safe preview'}</div><h1>{title}</h1></div>
-    </div>
-    <p className="dashboard-data-note">{isArabic
-      ? 'هذه صفحة معاينة تصميم فقط ولا تعرض بيانات حساسة ولا تنفذ عمليات خادم.'
-      : 'This is a design-only preview. It shows no sensitive data and performs no server operations.'}</p>
-    <section className="surface" style={{ padding: 20 }}>
-      <div className="row-actions">
-        {actions.map((action) => <button key={action} type="button" className="button button-ghost" onClick={() => setNotice(
-          isArabic
-            ? 'هذه الوظيفة قيد التطوير، ولم يتم ربطها بالـ Backend بعد'
-            : 'This function is under development and has not been connected to the Backend yet',
-        )}>{action}</button>)}
-      </div>
-      {notice && <p className="form-error" role="status" style={{ marginTop: 16 }}>{notice}</p>}
-    </section>
-  </div>
-}
-
-function PreviewFeatureRoute({ area }: { area: string }) {
-  const { status, session, currentUser, signOut } = useAuth()
-  const { t, lang } = usePreferences()
-  if (status !== 'authenticated' || !currentUser || !session || Date.parse(session.expiresAt) <= Date.now()) {
-    return <Navigate to="/" replace />
-  }
-  if (session.mustChangePassword) return <Navigate to="/change-password" replace />
-  const navigation = previewNavigation(currentUser, t, lang)
-  return <WorkspaceShell
-    navigation={navigation}
-    breadcrumb={area === 'admin' ? t('nav.settings') : area}
-    currentUserName={currentUser.fullName?.trim() || currentUser.username?.trim() || t('auth.sessionActive')}
-    onSignOut={signOut}
-  >
-    <PreviewFeaturePage area={area} />
-  </WorkspaceShell>
-}
-
-function PreviewAreaRoute() {
-  const { area } = useParams()
-  return <PreviewFeatureRoute area={area ?? 'dashboard'} />
-}
-
-function AdminPreviewRoute() {
-  const { status, session, currentUser } = useAuth()
-  if (status !== 'authenticated' || !currentUser || !session || Date.parse(session.expiresAt) <= Date.now()) {
-    return <Navigate to="/" replace />
-  }
-  if (session.mustChangePassword) return <Navigate to="/change-password" replace />
-  if (!hasRole(currentUser, 'SystemAdmin')) return <Navigate to="/access-denied" replace />
-  return <PreviewFeatureRoute area="admin" />
-}
-
-function previewNavigation(
-  currentUser: ReturnType<typeof useAuth>['currentUser'],
-  t: (key: Key, vars?: Record<string, string | number>) => string,
-  lang: Lang,
-): WorkspaceNavigationItem[] {
-  if (!currentUser) return []
-  const items: WorkspaceNavigationItem[] = []
-  const add = (to: string, label: string, icon: ReactElement) => items.push({ to, label, icon })
-  if (featurePermissionDecision(currentUser, 'recruitment') === 'allowed') {
-    add('/recruitment', t('nav.recruitment'), <Icon name="inbox" size={18} />)
-  }
-  if (featurePermissionDecision(currentUser, 'hiringRequests') === 'allowed') {
-    add('/hiring-requests', t('nav.hiringRequests'), <Icon name="clipboard" size={18} />)
-  }
-  if (featurePermissionDecision(currentUser, 'employees') === 'allowed') {
-    add('/employees', t('nav.people'), <Icon name="users" size={18} />)
-  }
-  if (items.length === 0) add('/preview/dashboard', lang === 'ar' ? 'لوحة المعاينة' : 'Preview dashboard', <Icon name="grid" size={18} />)
-  return items
-}
-
-function App() {
-  const { status, session } = useAuth()
-  const { t } = usePreferences()
-  if (status === 'checking') {
-    return <main className="auth-page"><div className="auth-checking" role="status">{t('auth.checkingSession')}</div></main>
-  }
-  if (status === 'verification_failed') return <SessionVerificationPage />
-
-  const mustChangePassword = status === 'authenticated' && session?.mustChangePassword === true
-  return <Routes>
-    <Route path="/" element={status === 'authenticated'
-      ? mustChangePassword ? <Navigate to="/change-password" replace /> : <AuthenticatedWorkspaceRoute />
-      : <LoginPage />} />
-    <Route path="/login" element={<Navigate to="/" replace />} />
-    <Route path="/access-denied" element={status === 'authenticated'
-      ? mustChangePassword ? <Navigate to="/change-password" replace /> : <AuthenticatedWorkspaceRoute deniedFallback />
-      : <Navigate to="/" replace />} />
-    <Route path="/change-password" element={status === 'authenticated'
-      ? mustChangePassword ? <RequiredPasswordChangePage /> : <Navigate to="/access-denied" replace />
-      : <Navigate to="/" replace />} />
-    <Route path="/activate-account" element={status === 'authenticated'
-      ? mustChangePassword ? <Navigate to="/change-password" replace /> : <Navigate to="/access-denied" replace />
-      : <ActivateEmployeeAccountPage />} />
-    <Route path="/recruitment/:id" element={<BackendFeatureRoute feature="recruitment" render={(activeSession, onUnauthorized) => <JobRequisitionDetailPage session={activeSession} onUnauthorized={onUnauthorized} />} />} />
-    <Route path="/recruitment" element={<BackendFeatureRoute feature="recruitment" render={(activeSession, onUnauthorized) => <JobRequisitionsPage session={activeSession} onUnauthorized={onUnauthorized} />} />} />
-    <Route path="/hiring-requests" element={<BackendFeatureRoute feature="hiringRequests" render={(activeSession, onUnauthorized) => <HiringRequestsPage session={activeSession} onUnauthorized={onUnauthorized} />} />} />
-    <Route path="/employees" element={<BackendFeatureRoute feature="employees" render={(activeSession, onUnauthorized) => <EmployeesPage session={activeSession} onUnauthorized={onUnauthorized} />} />} />
-    <Route path="/hr/leave" element={<BackendFeatureRoute feature="leave" render={(activeSession, onUnauthorized) => <LeaveAttendancePage area="leave" session={activeSession} onUnauthorized={onUnauthorized} />} />} />
-    <Route path="/hr/attendance" element={<BackendFeatureRoute feature="attendance" render={(activeSession, onUnauthorized) => <LeaveAttendancePage area="attendance" session={activeSession} onUnauthorized={onUnauthorized} />} />} />
-    <Route path="/admin" element={<UserRoleWorkspace role="admin" />} />
-    <Route path="/admin/:page" element={<UserRoleWorkspace role="admin" />} />
-    <Route path="/hr-manager/jobs/:id" element={<UserRoleWorkspace role="hr.manager" />} />
-    <Route path="/hr-manager" element={<UserRoleWorkspace role="hr.manager" />} />
-    <Route path="/hr-manager/:page" element={<UserRoleWorkspace role="hr.manager" />} />
-    <Route path="/finance-manager" element={<UserRoleWorkspace role="finance.manager" />} />
-    <Route path="/finance-manager/:page" element={<UserRoleWorkspace role="finance.manager" />} />
-    <Route path="/project-manager" element={<UserRoleWorkspace role="project.manager" />} />
-    <Route path="/project-manager/:page" element={<UserRoleWorkspace role="project.manager" />} />
-    <Route path="/team-lead" element={<UserRoleWorkspace role="team.lead" />} />
-    <Route path="/team-lead/:page" element={<UserRoleWorkspace role="team.lead" />} />
-    <Route path="/employee" element={<UserRoleWorkspace role="employee" />} />
-    <Route path="/employee/:page" element={<UserRoleWorkspace role="employee" />} />
-    <Route path="/employees-workspace" element={<UserRoleWorkspace role="employees" />} />
-    <Route path="/employees-workspace/:page" element={<UserRoleWorkspace role="employees" />} />
-    <Route path="/preview/:area" element={<PreviewAreaRoute />} />
-    <Route path="/vacancies" element={<VacanciesPage />} />
-    <Route path="/vacancies/:id" element={<VacancyDetailPage />} />
-    <Route path="*" element={<ProtectedApplication />} />
-  </Routes>
-}
-
-function BackendFeatureRoute({ feature, render }: {
-  feature: ProtectedFeature
-  render: (session: AuthSession, onUnauthorized: () => void) => ReactNode
-}) {
-  const { status, session, currentUser, expireSession, signOut } = useAuth()
-  const { t, lang } = usePreferences()
-  const { pathname } = useLocation()
-  if (status !== 'authenticated' || !currentUser || !session || Date.parse(session.expiresAt) <= Date.now()) {
-    return <Navigate to="/" replace />
-  }
-  if (session.mustChangePassword) return <Navigate to="/change-password" replace />
-  const permissionDecision = featurePermissionDecision(currentUser, feature)
-  if (permissionDecision !== 'allowed') {
-    return <AccessDeniedPage reason={permissionDecision} />
-  }
-  const links: Array<WorkspaceNavigationItem & { feature: ProtectedFeature }> = [
-    { feature: 'recruitment', to: '/recruitment', label: t('nav.recruitment'), icon: <Icon name="inbox" size={18} /> },
-    { feature: 'hiringRequests', to: '/hiring-requests', label: t('nav.hiringRequests'), icon: <Icon name="clipboard" size={18} /> },
-    { feature: 'employees', to: '/employees', label: t('nav.people'), icon: <Icon name="users" size={18} /> },
-    { feature: 'leave', to: '/hr/leave', label: lang === 'ar' ? 'الإجازات' : 'Leave', icon: <Icon name="calendar" size={18} /> },
-    { feature: 'attendance', to: '/hr/attendance', label: lang === 'ar' ? 'الحضور والانصراف' : 'Attendance', icon: <Icon name="clock" size={18} /> },
-  ]
-  const navigation: WorkspaceNavigationItem[] = links
-    .filter(({ feature: itemFeature }) => featurePermissionDecision(currentUser, itemFeature) === 'allowed')
-    .map(({ to, label, icon }) => ({ to, label, icon }))
-  if (canAccessWorkspace(currentUser, 'hr.manager')) {
-    navigation.unshift({
-      to: '/hr-manager',
-      label: t('nav.dashboard'),
-      icon: <Icon name="grid" size={18} />,
-      pinned: true,
-    })
-  }
-  const previewItems = previewNavigation(currentUser, t, lang)
-  const seen = new Set(navigation.map((item) => item.to))
-  for (const item of previewItems) {
-    if (!seen.has(item.to)) {
-      navigation.push(item)
-      seen.add(item.to)
-    }
-  }
-  const currentLink = navigation.find(({ to }) => pathname === to || pathname.startsWith(`${to}/`))
-  const currentUserName = currentUser.fullName?.trim() || currentUser.username?.trim() || t('auth.sessionActive')
-
-  return <WorkspaceShell
-    navigation={navigation}
-    breadcrumb={currentLink?.label ?? t('auth.workspaceNavigation')}
-    currentUserName={currentUserName}
-    onSignOut={signOut}
-    session={session}
-    onUnauthorized={expireSession}
-  >
-    {render(session, expireSession)}
-  </WorkspaceShell>
-}
-
-function defaultWorkspacePath(currentUser: ReturnType<typeof useAuth>['currentUser']): string | null {
-  const roleWorkspace = roleWorkspaceRoutes.find(({ role }) => canAccessWorkspace(currentUser, role))
-  if (roleWorkspace) return roleWorkspace.path
-
-  const features: Array<{ feature: ProtectedFeature; path: string }> = [
-    { feature: 'leave', path: '/hr/leave' },
-    { feature: 'attendance', path: '/hr/attendance' },
-    { feature: 'recruitment', path: '/recruitment' },
-    { feature: 'hiringRequests', path: '/hiring-requests' },
-    { feature: 'employees', path: '/employees' },
-  ]
-  return features.find(({ feature }) => featurePermissionDecision(currentUser, feature) === 'allowed')?.path ?? null
-}
-
-function AuthenticatedWorkspaceRoute({ deniedFallback = false }: { deniedFallback?: boolean }) {
-  const { status, session, currentUser } = useAuth()
-  const valid = status === 'authenticated' && currentUser !== null && session !== null && Date.parse(session.expiresAt) > Date.now()
-  if (!valid) return <Navigate to="/" replace />
-  if (session.mustChangePassword) return <Navigate to="/change-password" replace />
-  const path = defaultWorkspacePath(currentUser)
-  if (path) return <Navigate to={path} replace />
-  return deniedFallback ? <AccessDeniedPage /> : <Navigate to="/access-denied" replace />
-}
-
-function ProtectedApplication() {
-  return <AuthenticatedWorkspaceRoute />
-}
-
-function LoginPage() {
-  const { signIn, storageError, sessionExpired } = useAuth()
-  const { t, lang, theme, setLang, setTheme } = usePreferences()
-  const navigate = useNavigate()
-  const [userName, setUserName] = useState('')
-  const [password, setPassword] = useState('')
-  const [showPassword, setShowPassword] = useState(false)
-  const [submitting, setSubmitting] = useState(false)
-  const [userNameError, setUserNameError] = useState(false)
-  const [passwordError, setPasswordError] = useState(false)
-  const [message, setMessage] = useState<string | null>(null)
-  const submittingRef = useRef(false)
-
-  const submit = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault()
-    if (submittingRef.current) return
-
-    const missingUserName = userName.trim().length === 0
-    const missingPassword = password.length === 0
-    setUserNameError(missingUserName)
-    setPasswordError(missingPassword)
-    setMessage(null)
-    if (missingUserName || missingPassword) return
-
-    submittingRef.current = true
-    setSubmitting(true)
-    try {
-      await signIn({ userName: userName.trim(), password })
-      navigate('/', { replace: true })
-    } catch (error) {
-      if (error instanceof AuthApiError) {
-        if (error.kind === 'storage') {
-          setMessage(null)
-          return
-        }
-        const messages: Record<AuthErrorKind, string> = {
-          invalid_credentials: t('auth.invalidCredentials'),
-          validation: t('auth.validationError'),
-          unauthorized: t('auth.sessionExpired'),
-          forbidden: t('auth.forbidden'),
-          server_unavailable: t('auth.serverUnavailable'),
-          network: t('auth.networkError'),
-          timeout: t('auth.timeout'),
-          invalid_response: t('auth.invalidResponse'),
-          storage: t('auth.storageError'),
-          http: t('auth.serverError'),
-          request_in_progress: t('auth.serverError'),
-          invalid_state: t('auth.serverError'),
-        }
-        setMessage(messages[error.kind] ?? t('auth.serverError'))
-      } else {
-        setMessage(t('auth.serverError'))
-      }
-    } finally {
-      submittingRef.current = false
-      setSubmitting(false)
-    }
-  }
-
-  return <main className="auth-page">
-    <div className="auth-top-actions">
-      <button className="lang-switch" onClick={() => setLang(lang === 'ar' ? 'en' : 'ar')}>{t('topbar.language')}</button>
-      <button className="icon-button auth-theme-toggle" data-testid="theme-toggle" aria-label={t('topbar.theme')} title={t('topbar.theme')} aria-pressed={theme === 'dark'} onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}><Icon name={theme === 'dark' ? 'sun' : 'moon'} /></button>
-    </div>
-    <div className="auth-shell">
-      <AuthBrand />
-      <section className="auth-form-pane">
-        <div className="auth-form-heading">
-          <span className="eyebrow">{t('auth.eyebrow')}</span>
-          <h2>{t('auth.title')}</h2>
-          <p>{t('auth.description')}</p>
-        </div>
-        {storageError && <div className="auth-error" role="alert">{t('auth.storageError')}</div>}
-        {sessionExpired && <div className="auth-error" role="alert">{t('auth.sessionExpired')}</div>}
-        {message && <div className="auth-error" role="alert">{message}</div>}
-        <form className="auth-form" onSubmit={submit} aria-busy={submitting} noValidate>
-          <label className="auth-field" htmlFor="auth-user-name">
-            <span>{t('auth.userName')}</span>
-            <input id="auth-user-name" name="userName" type="text" autoComplete="username" autoCapitalize="none" spellCheck={false} maxLength={256} value={userName} onChange={(event) => { setUserName(event.target.value); setUserNameError(false) }} aria-required="true" aria-invalid={userNameError} aria-describedby={userNameError ? 'auth-user-name-error' : undefined} autoFocus />
-            {userNameError && <small id="auth-user-name-error" className="auth-field-error">{t('auth.missingUserName')}</small>}
-          </label>
-          <label className="auth-field" htmlFor="auth-password">
-            <span>{t('auth.password')}</span>
-            <span className="auth-password-wrap">
-              <input id="auth-password" name="password" type={showPassword ? 'text' : 'password'} autoComplete="current-password" maxLength={256} value={password} onChange={(event) => { setPassword(event.target.value); setPasswordError(false) }} aria-required="true" aria-invalid={passwordError} aria-describedby={passwordError ? 'auth-password-error' : undefined} />
-              <button type="button" className="auth-password-toggle" onClick={() => setShowPassword((visible) => !visible)} aria-label={showPassword ? t('auth.hidePassword') : t('auth.showPassword')} title={showPassword ? t('auth.hidePassword') : t('auth.showPassword')}><Icon name={showPassword ? 'eyeOff' : 'eye'} size={19} /></button>
-            </span>
-            {passwordError && <small id="auth-password-error" className="auth-field-error">{t('auth.missingPassword')}</small>}
-          </label>
-          <button type="submit" className="button button-primary auth-submit" disabled={submitting} data-testid="login-submit">
-            {submitting && <span className="auth-spinner" aria-hidden="true" />}
-            {submitting ? t('auth.submitting') : t('auth.submit')}
-          </button>
-        </form>
-      </section>
-    </div>
-  </main>
-}
-
-function RequiredPasswordChangePage() {
-  const { changePassword, passwordChangeCompleted, signOut } = useAuth()
-  const { t, lang, theme, setLang, setTheme } = usePreferences()
-  const navigate = useNavigate()
-  const [currentPassword, setCurrentPassword] = useState('')
-  const [newPassword, setNewPassword] = useState('')
-  const [confirmation, setConfirmation] = useState('')
-  const [submitting, setSubmitting] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const submittingRef = useRef(false)
-
-  const submit = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault()
-    if (submittingRef.current || passwordChangeCompleted) return
-
-    if (!currentPassword || !newPassword || !confirmation) {
-      setError(t('auth.changePasswordMissingFields'))
-      return
-    }
-    if (currentPassword.length > 256 || newPassword.length < 12 || newPassword.length > 256) {
-      setError(t('auth.changePasswordInvalidFields'))
-      return
-    }
-    if (newPassword !== confirmation) {
-      setError(t('auth.activationPasswordMismatch'))
-      return
-    }
-
-    submittingRef.current = true
-    setSubmitting(true)
-    setError(null)
-    try {
-      await changePassword({ currentPassword, newPassword })
-      setCurrentPassword('')
-      setNewPassword('')
-      setConfirmation('')
-    } catch (requestError) {
-      if (requestError instanceof AuthApiError) {
-        const messages: Partial<Record<AuthErrorKind, string>> = {
-          validation: t('auth.changePasswordValidationError'),
-          forbidden: t('auth.forbidden'),
-          network: t('auth.changePasswordNetworkError'),
-          timeout: t('auth.changePasswordTimeout'),
-          invalid_response: t('auth.changePasswordInvalidResponse'),
-          http: t('auth.changePasswordServerError'),
-          request_in_progress: t('auth.changePasswordServerError'),
-          invalid_state: t('auth.serverError'),
-        }
-        if (requestError.kind !== 'unauthorized') setError(messages[requestError.kind] ?? t('auth.changePasswordServerError'))
-      } else {
-        setError(t('auth.changePasswordServerError'))
-      }
-    } finally {
-      submittingRef.current = false
-      setSubmitting(false)
-    }
-  }
-
-  const finishLocally = () => {
-    signOut()
-    navigate('/', { replace: true })
-  }
-
-  return <main className="auth-page">
-    <div className="auth-top-actions">
-      <button className="lang-switch" onClick={() => setLang(lang === 'ar' ? 'en' : 'ar')}>{t('topbar.language')}</button>
-      <button className="icon-button auth-theme-toggle" data-testid="theme-toggle" aria-label={t('topbar.theme')} title={t('topbar.theme')} aria-pressed={theme === 'dark'} onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}><Icon name={theme === 'dark' ? 'sun' : 'moon'} /></button>
-    </div>
-    <div className="auth-shell">
-      <AuthBrand />
-      <section className="auth-form-pane">
-        <div className="auth-form-heading">
-          <span className="eyebrow">{t('auth.eyebrow')}</span>
-          <h2>{t('auth.changePasswordTitle')}</h2>
-          <p>{t('auth.changePasswordDescription')}</p>
-        </div>
-        {error && <div className="auth-error" role="alert">{error}</div>}
-        {passwordChangeCompleted
-          ? <div className="auth-form">
-            <div className="auth-success" role="status">{t('auth.changePasswordCompleted')}</div>
-            <div className="auth-error" role="note">{t('auth.changePasswordSessionUnverified')}</div>
-            <button type="button" className="button button-primary auth-submit" onClick={finishLocally} data-testid="finish-password-change">
-              {t('auth.endSession')}
-            </button>
-          </div>
-          : <form className="auth-form" onSubmit={submit} aria-busy={submitting} noValidate>
-            <label className="auth-field" htmlFor="auth-current-password">
-              <span>{t('auth.currentPassword')}</span>
-              <input id="auth-current-password" type="password" autoComplete="current-password" maxLength={256} value={currentPassword} onChange={(event) => { setCurrentPassword(event.target.value); setError(null) }} aria-required="true" />
-            </label>
-            <label className="auth-field" htmlFor="auth-new-password">
-              <span>{t('auth.newPassword')}</span>
-              <input id="auth-new-password" type="password" autoComplete="new-password" minLength={12} maxLength={256} value={newPassword} onChange={(event) => { setNewPassword(event.target.value); setError(null) }} aria-required="true" />
-            </label>
-            <label className="auth-field" htmlFor="auth-password-confirmation">
-              <span>{t('auth.confirmPassword')}</span>
-              <input id="auth-password-confirmation" type="password" autoComplete="new-password" minLength={12} maxLength={256} value={confirmation} onChange={(event) => { setConfirmation(event.target.value); setError(null) }} aria-required="true" />
-            </label>
-            <button type="submit" className="button button-primary auth-submit" disabled={submitting} data-testid="change-password-submit">
-              {submitting && <span className="auth-spinner" aria-hidden="true" />}
-              {submitting ? t('auth.changingPassword') : t('auth.changePasswordSubmit')}
-            </button>
-            <button type="button" className="button button-ghost auth-submit" onClick={finishLocally} disabled={submitting}>
-              {t('auth.signOut')}
-            </button>
-          </form>}
-      </section>
-    </div>
-  </main>
-}
-
-function AuthBrand() {
-  const { t } = usePreferences()
-  return <section className="auth-brand" aria-label="IOMSTO">
-    <div className="auth-brand-lockup"><span className="brand-mark"><span>I</span><i /></span><strong>IOMSTO</strong></div>
-    <div className="auth-brand-copy">
-      <span className="auth-brand-tagline">{t('auth.brandTagline')}</span>
-      <h1>{t('auth.brandTitle')}</h1>
-      <p>{t('auth.brandDescription')}</p>
-    </div>
-    <ul className="auth-feature-list">
-      <li><Icon name="check" size={17} />{t('auth.featureProjects')}</li>
-      <li><Icon name="check" size={17} />{t('auth.featureRequests')}</li>
-      <li><Icon name="check" size={17} />{t('auth.featureReports')}</li>
-    </ul>
-    <span className="auth-brand-orb auth-brand-orb-one" aria-hidden="true" />
-    <span className="auth-brand-orb auth-brand-orb-two" aria-hidden="true" />
-  </section>
-}
-
-function ActivateEmployeeAccountPage() {
-  const { activateEmployeeAccount } = useAuth()
-  const { t, lang, theme, setLang, setTheme } = usePreferences()
-  const [userId, setUserId] = useState(() => new URLSearchParams(window.location.search).get('userId') ?? '')
-  const [token, setToken] = useState(() => new URLSearchParams(window.location.search).get('token') ?? '')
-  const [password, setPassword] = useState('')
-  const [confirmation, setConfirmation] = useState('')
-  const [submitting, setSubmitting] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const [completed, setCompleted] = useState(false)
-  const submittingRef = useRef(false)
-
-  const submit = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault()
-    if (submittingRef.current) return
-
-    if (!userId.trim() || !token.trim() || password.length === 0 || confirmation.length === 0) {
-      setError(t('auth.activationMissingFields'))
-      return
-    }
-    if (userId.trim().length > 450 || token.trim().length < 32 || token.trim().length > 256 || password.length < 12 || password.length > 256) {
-      setError(t('auth.activationInvalidFields'))
-      return
-    }
-    if (password !== confirmation) {
-      setError(t('auth.activationPasswordMismatch'))
-      return
-    }
-
-    submittingRef.current = true
-    setSubmitting(true)
-    setError(null)
-    try {
-      await activateEmployeeAccount({ userId: userId.trim(), token: token.trim(), password })
-      setCompleted(true)
-    } catch (requestError) {
-      const messageKey = requestError instanceof AuthApiError
-        ? requestError.kind === 'network' ? 'auth.activationNetworkError'
-          : requestError.kind === 'timeout' ? 'auth.activationTimeout'
-            : requestError.kind === 'invalid_response' ? 'auth.activationResponseError'
-              : 'auth.activationError'
-        : 'auth.activationError'
-      setError(t(messageKey))
-    } finally {
-      submittingRef.current = false
-      setSubmitting(false)
-    }
-  }
-
-  return <main className="auth-page">
-    <div className="auth-top-actions">
-      <button className="lang-switch" onClick={() => setLang(lang === 'ar' ? 'en' : 'ar')}>{t('topbar.language')}</button>
-      <button className="icon-button auth-theme-toggle" data-testid="theme-toggle" aria-label={t('topbar.theme')} title={t('topbar.theme')} aria-pressed={theme === 'dark'} onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}><Icon name={theme === 'dark' ? 'sun' : 'moon'} /></button>
-    </div>
-    <div className="auth-shell">
-      <AuthBrand />
-      <section className="auth-form-pane">
-        <div className="auth-form-heading">
-          <span className="eyebrow">{t('auth.eyebrow')}</span>
-          <h2>{t('auth.activationTitle')}</h2>
-          <p>{t('auth.activationDescription')}</p>
-        </div>
-        {error && <div className="auth-error" role="alert">{error}</div>}
-        {completed
-          ? <div className="auth-success" role="status">{t('auth.activationSuccess')}</div>
-          : <form className="auth-form" onSubmit={submit} aria-busy={submitting} noValidate>
-            <label className="auth-field" htmlFor="activation-user-id">
-              <span>{t('auth.activationUserId')}</span>
-              <input id="activation-user-id" name="userId" autoComplete="off" minLength={1} maxLength={450} value={userId} onChange={(event) => { setUserId(event.target.value); setError(null) }} aria-required="true" />
-            </label>
-            <label className="auth-field" htmlFor="activation-token">
-              <span>{t('auth.activationToken')}</span>
-              <input id="activation-token" name="token" type="password" autoComplete="off" minLength={32} maxLength={256} value={token} onChange={(event) => { setToken(event.target.value); setError(null) }} aria-required="true" />
-            </label>
-            <label className="auth-field" htmlFor="activation-password">
-              <span>{t('auth.newPassword')}</span>
-              <input id="activation-password" name="password" type="password" autoComplete="new-password" minLength={12} maxLength={256} value={password} onChange={(event) => { setPassword(event.target.value); setError(null) }} aria-required="true" />
-            </label>
-            <label className="auth-field" htmlFor="activation-password-confirmation">
-              <span>{t('auth.confirmPassword')}</span>
-              <input id="activation-password-confirmation" name="passwordConfirmation" type="password" autoComplete="new-password" minLength={12} maxLength={256} value={confirmation} onChange={(event) => { setConfirmation(event.target.value); setError(null) }} aria-required="true" />
-            </label>
-            <button type="submit" className="button button-primary auth-submit" disabled={submitting}>
-              {submitting && <span className="auth-spinner" aria-hidden="true" />}
-              {submitting ? t('auth.activating') : t('auth.activateAccount')}
-            </button>
-          </form>}
-        <p className="auth-footnote"><Link className="text-button" to="/login">{t('auth.backToLogin')}</Link></p>
-      </section>
-    </div>
-  </main>
-}
-
-function SavedPanel({ message, onClose }: { message: string; onClose: () => void }) {
-  const { t } = usePreferences()
-  return <div className="saved-panel" role="status"><span className="saved-icon"><Icon name="check" size={22} /></span><strong>{message}</strong><p>{t('common.savedPreviewNote')}</p><button type="button" className="button button-primary" onClick={onClose}>{t('action.close')}</button></div>
-}
-function fmtNum(n: number) { return new Intl.NumberFormat('ar-EG').format(n) }
-function todayLabel() { return new Intl.DateTimeFormat('ar-SA', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(new Date()) }
-function formatCurrency(amount: number, currency: string, lang: Lang = 'ar') { return `${new Intl.NumberFormat(lang === 'ar' ? 'ar-SA' : 'en-US').format(amount)} ${currency}` }
-function formatDate(value: string, lang: Lang = 'ar') { return new Intl.DateTimeFormat(lang === 'ar' ? 'ar-SA' : 'en-US', { day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(`${value}T00:00:00`)) }
-
-export default App

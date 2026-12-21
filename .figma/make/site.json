@@ -1,0 +1,10 @@
+{
+  "description": "منصة مؤسسية لإدارة الموارد البشرية والرواتب والمشاريع والحضور عبر تسعة أدوار، توفر تجربة موحدة وأدوات مخصصة لكل مهمة.",
+  "robots": {
+    "index": false
+  },
+  "accessibility": {
+    "addBypassLinks": false,
+    "ignoreReducedMotion": false
+  }
+}
