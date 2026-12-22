@@ -1,6 +1,9 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import RoleDashboard from './RoleDashboard'
 import HrWorkspace from './HrWorkspace'
+import EmployeeCreationWorkspace from './EmployeeCreationWorkspace'
+import DepartmentRoleAssignmentsWorkspace from './DepartmentRoleAssignmentsWorkspace'
+import RecruitmentWorkspace from './RecruitmentWorkspace'
 import { Avatar, Badge, BusyMark, EmptyMark, Heading, Icon, field, panel, primary, secondary, tabStyle } from './hr-ui'
 import { Filters, Label, Modal, Table, Timeline } from './hr-components'
 import { dateAt, formatDay, isoDay, type Employee, type Entry } from './types/hr'
@@ -30,7 +33,7 @@ const mailPath = (l:Letter) => `/${l.kind}/${l.id}`
 const errorText = (e:unknown) => e instanceof Error?e.message:'تعذّر إتمام العملية. حاول مرة أخرى.'
 const soft = 'bg-[#153331] text-[#92ebc5]'
 const errorStyle = 'rounded-xl border border-[#603346] bg-[#35202d] p-3 text-[#ffa8b6]'
-const routeNames:Record<string,string> = {...Object.fromEntries(groups.flatMap(g=>g.items.map(([key,label])=>[key,label]))),orgUnits:modules.orgUnits.title,dashboard:'لوحة العمل',requests:'طلبات التوظيف',inbox:'مهامي',directory:'دليل الموظفين',reports:'التقارير',profile:'الملف الوظيفي',request:'تفاصيل الطلب',notifications:'الإشعارات',password:'تغيير كلمة المرور',system:'حالات الواجهة'}
+const routeNames:Record<string,string> = {...Object.fromEntries(groups.flatMap(g=>g.items.map(([key,label])=>[key,label]))),orgUnits:modules.orgUnits.title,dashboard:'لوحة العمل',requests:'طلبات التوظيف',inbox:'مهامي',directory:'دليل الموظفين',reports:'التقارير',profile:'الملف الوظيفي',request:'تفاصيل الطلب',notifications:'الإشعارات',password:'تغيير كلمة المرور',system:'حالات الواجهة','employee-creation-requests':'طلبات إنشاء الموظفين','department-head-assignments':'تعيينات رؤساء الأقسام','hiring-requests':'طلبات التعيين'}
 routeNames.projects = 'إدارة المشاريع'
 Object.assign(routeNames,units)
 routeNames['module-settings'] = 'إعدادات الوحدات'
@@ -137,6 +140,7 @@ function Auth({path,users,letters,signIn,reset,redeem,go,loginEmail,setLoginEmai
       employeeId:me.employeeId ? String(me.employeeId) : '',
       departmentId:me.accessScope?.departments?.[0]?.departmentId,
       departmentName:me.accessScope?.departments?.[0]?.departmentName,
+      departmentScopes:me.accessScope?.departments?.map(department=>({departmentId:department.departmentId,departmentName:department.departmentName??String(department.departmentId)})),
       permissions:me.permissions,
     })
   }
@@ -310,7 +314,8 @@ export default function App(){
       const rolePriority: Role[]=['SystemAdmin','HrManager','HrOfficer','ExecutiveApprover','DepartmentHead','FinanceManager','ProjectManager','TeamLead','Employee']
       const role=rolePriority.find(candidate=>me.roles.includes(candidate))
       if(!role) throw Error('تم تسجيل الدخول، لكن دور الحساب غير مدعوم في واجهة العرض.')
-      const account:Account={id:me.userId,role,name:me.fullName?.trim()||me.username,email:me.username,employeeId:me.employeeId ? String(me.employeeId) : '',departmentId:me.accessScope?.departments?.[0]?.departmentId,departmentName:me.accessScope?.departments?.[0]?.departmentName,permissions:me.permissions}
+      const departmentScopes=me.accessScope?.departments?.map(department=>({departmentId:department.departmentId,departmentName:department.departmentName??String(department.departmentId)}))
+      const account:Account={id:me.userId,role,name:me.fullName?.trim()||me.username,email:me.username,employeeId:me.employeeId ? String(me.employeeId) : '',departmentId:departmentScopes?.[0]?.departmentId,departmentName:departmentScopes?.[0]?.departmentName,departmentScopes,permissions:me.permissions}
       setUsers([account])
       setActorId(account.id)
       if(readPath()==='/login') go('/dashboard')
@@ -410,7 +415,7 @@ export default function App(){
         serverId:item.id,
         target:actorId,
         text:item.body?`${item.title} · ${item.body}`:item.title,
-        path:item.relatedEntityType==='JOB_REQUISITION'&&item.relatedEntityId?`/request/${item.relatedEntityId}`:'/notifications',
+        path:item.relatedEntityType==='JOB_REQUISITION'&&item.relatedEntityId?`/request/${item.relatedEntityId}`:item.relatedEntityType==='EMPLOYEE_CREATION_REQUEST'&&item.relatedEntityId?`/employee-creation-requests/${item.relatedEntityId}`:'/notifications',
         date:item.createdAt?formatDay(item.createdAt.slice(0,10)):'',
         read:!!item.readAt,
       })))
@@ -501,6 +506,7 @@ export default function App(){
       return projectAccess&&!!p&&readsProject(actor,p)&&(!tid||view!=='tasks'||projectTasks(actor,p).some(t=>t.id===tid))
     }
     if(unit==='request')return !!n.serverId||visible.some(r=>r.entry.id===rid)
+    if(unit==='employee-creation-requests')return !!n.serverId
     return true
   })
   const unread=serverUnreadCount+alerts.filter(n=>!n.serverId&&!n.read).length
@@ -525,7 +531,7 @@ export default function App(){
   const filterProps={query,setQuery,dept,setDept,status,setStatus,orgNames:hr?orgNames:[...new Set(visible.map(r=>r.entry.dept))]}
   const nav=[
     {title:'نظرة عامة',items:[['/dashboard',roles[actor.role][1],'grid'],['/notifications','الإشعارات','bell']]},
-    {title:'مساحة العمل',items:[...(workflow?[['/requests','طلبات الاحتياج','clipboard'],['/inbox',actor.role==='ExecutiveApprover'?'صندوق الاعتماد':'مهامي','inbox']]:[]),...(actor.role==='ExecutiveApprover'?[['/decisions','سجل القرارات','checkcircle']]:[]),...(hr?[['/directory','دليل الموظفين','users'],['/activation-status','متابعة تفعيل الحسابات','file']]:[]),...(admin?[['/system','حالة التكامل','shield'],['/access-history','سجل تغييرات الإتاحة','file']]:[])]},
+    {title:'مساحة العمل',items:[...(workflow?[['/requests','طلبات الاحتياج','clipboard'],['/inbox',actor.role==='ExecutiveApprover'?'صندوق الاعتماد':'مهامي','inbox']]:[]),...(actor.permissions?.includes('HR.EMPLOYEE_CREATION.VIEW')?[['/employee-creation-requests','طلبات إنشاء الموظفين','users']]:[]),...(['HrManager','SystemAdmin'].includes(actor.role)?[['/department-head-assignments','تعيينات رؤساء الأقسام','tree'],['/hiring-requests','طلبات التعيين','checkcircle']]:[]),...(actor.role==='ExecutiveApprover'?[['/decisions','سجل القرارات التنفيذية','checkcircle']]:[]),...(hr?[['/directory','دليل الموظفين','users'],['/activation-status','متابعة تفعيل الحسابات','file']]:[]),...(admin?[['/system','حالة التكامل','shield'],['/access-history','سجل تغييرات الإتاحة','file']]:[])]},
     {title:'معاملات الموظفين',items:[['/services','الطلبات','clipboard'],...(actor.role==='Employee'||reviewUnit(actor,'claims')||canConsult(actor)?[['/claims','المطالبات','file']]:[])]},
     {title:'وحدات التشغيل',items:[...(attendanceAccess?[['/attendance',actor.role==='Employee'?'حضوري':actor.role==='TeamLead'?'حضور الفريق':actor.role==='DepartmentHead'?'حضور القسم':actor.role==='ProjectManager'?'حضور أعضاء المشاريع':actor.role==='FinanceManager'?'أثر الحضور على الرواتب':'الحضور والانصراف','clock']]:[]),...(projectAccess?[['/projects',actor.role==='FinanceManager'?'مالية المشاريع':'المشاريع','briefcase'],...(actor.role!=='FinanceManager'?[['/projects/tasks',actor.role==='Employee'?'مهامي':actor.role==='TeamLead'?'مهام الفريق':'مهام المشاريع','clipboard']]:[])]:[]),...(admin?[['/module-settings','إعدادات الوحدات','shield']]:[])]},
     ...hrGroups.map(g=>({title:g.title,items:g.items.map(([key,label,icon])=>[`/${key}`,label,icon])})),
@@ -546,7 +552,10 @@ export default function App(){
       if(page==='claims'&&actor!.role!=='Employee'&&!reviewUnit(actor!,page)&&!canConsult(actor!))return <Empty><p role="alert">الصفحة غير متاحة لهذا الدور في العرض.</p></Empty>
       return <Services key={path} unit={page} actor={actor!} path={path} rows={services} people={employees} projects={projects} go={go} save={persistService} toast={setToast}/>
     }
-    if((sub!==undefined&&!['attendance','projects'].includes(page))||(id!==undefined&&!showLegacy&&!['attendance','projects','request','directory','profile'].includes(page)))return <Empty><p role="alert">الصفحة غير متاحة لهذا الدور في العرض.</p></Empty>
+    if((sub!==undefined&&!['attendance','projects'].includes(page))||(id!==undefined&&!showLegacy&&!['attendance','projects','request','directory','profile','employee-creation-requests'].includes(page)))return <Empty><p role="alert">الصفحة غير متاحة لهذا الدور في العرض.</p></Empty>
+    if(page==='employee-creation-requests'&&actor)return <EmployeeCreationWorkspace actor={actor} recordId={id} go={go} toast={setToast}/>
+    if(page==='department-head-assignments'&&actor)return <DepartmentRoleAssignmentsWorkspace actor={actor} toast={setToast}/>
+    if(['jobs','candidates','interviews','offers','hiring-requests'].includes(page)&&actor)return <RecruitmentWorkspace page={page} actor={actor} toast={setToast}/>
     if(page==='attendance'&&attendanceAccess)return <Attendance key={path} actor={actor!} path={path} people={employees} accounts={users} rows={records.attendance ?? []} corrections={corrections} rules={rules} projects={projects} go={go} save={persistAttendance} saveCorrection={persistCorrection} updateRules={(_next: typeof rules) => { throw Error('لم يتم توفير Endpoint إعدادات التشغيل من Backend بعد.') }} notify={notify} toast={setToast}/>
     if(page==='projects'&&projectAccess)return <Projects key={path} actor={actor!} path={path} people={employees} accounts={users} projects={projects} go={go} save={persistProject} notify={notify} toast={setToast}/>
     if(page==='module-settings'&&admin)return <OperationsSettings actor={actor!} rules={rules} update={next=>{setRules(next);setToast('تم تحديث صلاحيات الوصول في جلسة المستخدم.')}}/>

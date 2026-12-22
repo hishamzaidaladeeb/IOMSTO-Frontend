@@ -12,7 +12,7 @@ export const roles = {
   Employee: ['موظف', 'مساحتي الوظيفية', 'راجع ملفك الوظيفي وسجّل دوامك وتابع مهامك المسندة إليك.'],
 } as const
 export type Role = keyof typeof roles
-export type Account = { id: string; role: Role; name: string; email: string; employeeId: string; departmentId?: number; departmentName?: string; permissions?: string[]; password?: string }
+export type Account = { id: string; role: Role; name: string; email: string; employeeId: string; departmentId?: number; departmentName?: string; departmentScopes?: Array<{ departmentId: number; departmentName: string }>; permissions?: string[]; password?: string }
 export type Stage = 'hr' | 'executive' | 'returned' | 'approved' | 'rejected'
 export const stages: Record<Stage, string> = { hr: 'قيد المراجعة', executive: 'بانتظار الموافقة', returned: 'معاد للتعديل', approved: 'معتمد', rejected: 'مرفوض' }
 export type HiringRequest = {

@@ -27,7 +27,18 @@ export async function httpClient<T>(path: string, options: RequestOptions = {}):
     let payload: unknown = undefined
     try { payload = raw ? JSON.parse(raw) : undefined } catch { payload = raw }
     if (!response.ok) {
-      const message = typeof payload === 'object' && payload && 'message' in payload ? String(payload.message) : `فشل طلب API (${response.status}).`
+      let message = `فشل طلب API (${response.status}).`
+      if (typeof payload === 'object' && payload) {
+        const problem = payload as { message?: unknown; detail?: unknown; title?: unknown; errors?: Record<string, unknown> }
+        if (typeof problem.message === 'string') message = problem.message
+        else if (typeof problem.detail === 'string' && typeof problem.title === 'string') message = `${problem.title}: ${problem.detail}`
+        else if (typeof problem.detail === 'string') message = problem.detail
+        else if (typeof problem.title === 'string') message = problem.title
+        else if (problem.errors && typeof problem.errors === 'object') {
+          const validationErrors = Object.values(problem.errors).flatMap(value => Array.isArray(value) ? value : [value]).filter(value => typeof value === 'string')
+          if (validationErrors.length) message = validationErrors.join(' ')
+        }
+      }
       throw new ApiError(response.status, message, payload)
     }
     return payload as T

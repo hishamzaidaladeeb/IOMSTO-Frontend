@@ -1,7 +1,6 @@
 import { httpClient } from './httpClient'
 import type { Account } from '../services/identity'
 import type { Employee, Entry } from '../types/hr'
-import type { HiringRequest } from '../services/identity'
 import type { Project, Correction, Rules } from '../services/operations'
 import type { Service } from '../services/transactions'
 
@@ -101,6 +100,226 @@ export type NotificationResponse = {
   readAt?: string | null
 }
 
+export type EmployeeCreationRequest = {
+  id: number
+  requestType: 'INTERNAL' | 'RECRUITMENT'
+  status: string
+  departmentId: number
+  departmentName: string
+  jobRequisitionId: number
+  hiringRequestId?: number | null
+  requesterUserId: string
+  requesterEmployeeId?: number | null
+  employeeNumber: string
+  fullName: string
+  nationalNumber?: string | null
+  birthDate?: string | null
+  email?: string | null
+  phone?: string | null
+  startDate?: string | null
+  departmentCode: string
+  positionCode: string
+  employmentTypeCode?: string | null
+  workPatternCode: string
+  supervisorEmployeeId?: number | null
+  employeeId?: number | null
+  createdAt: string
+  submittedAt?: string | null
+  completedAt?: string | null
+  currentStepCode?: string | null
+  awaitingAssignment: boolean
+  returnReason?: string | null
+  creationFailureCode?: string | null
+  activeApproverUserIds: string[]
+  approvals: Array<{
+    workflowInstanceId: number
+    stepInstanceId: number
+    stepCode: string
+    assignedToUserId: string
+    decidedByUserId: string
+    decision: string
+    comments?: string | null
+    decidedAt: string
+  }>
+  events: Array<{
+    workflowInstanceId: number
+    eventId: number
+    eventType: string
+    actorUserId?: string | null
+    eventData: string
+    occurredAt: string
+  }>
+}
+
+export type EmployeeCreationInboxItem = Pick<EmployeeCreationRequest,
+  'id' | 'requestType' | 'status' | 'departmentId' | 'departmentName' | 'employeeNumber'
+  | 'fullName' | 'requesterUserId' | 'createdAt' | 'submittedAt' | 'currentStepCode' | 'awaitingAssignment'> & {
+    assignedToCurrentUser: boolean
+  }
+
+export type EmployeeCreationEditableFields = {
+  employeeNumber: string
+  fullName: string
+  nationalNumber?: string
+  birthDate?: string
+  email?: string
+  phone?: string
+  startDate?: string
+  departmentCode: string
+  positionCode: string
+  employmentTypeCode?: string
+  workPatternCode: string
+  supervisorEmployeeId?: number
+}
+
+export type DepartmentRoleAssignment = {
+  id: number
+  userId: string
+  roleName: string
+  departmentId: number
+  effectiveFrom: string
+  effectiveTo?: string | null
+  reason: string
+  assignmentKind?: 'PRIMARY' | 'ALTERNATE' | null
+  assignmentPriority?: number | null
+  employeeId?: number | null
+  status: string
+  isCurrentlyEffective: boolean
+  assignedByUserId: string
+  assignedAt: string
+  cancelledAt?: string | null
+  cancelledByUserId?: string | null
+  cancellationReason?: string | null
+}
+
+export type DepartmentRoleAssignmentAudit = {
+  actionType: string
+  actorUserId?: string | null
+  occurredAt: string
+  reason?: string | null
+  oldValues?: string | null
+  newValues?: string | null
+}
+
+export type HiringRequestRecord = {
+  id: number
+  candidateApplicationId: number
+  jobOfferId: number
+  status: string
+  rejectionReason?: string | null
+  employeeId?: number | null
+  approvals: Array<{
+    id: number
+    stepOrder: number
+    stepCode: string
+    approverRole: string
+    decision: string
+    decidedByUserId?: string | null
+    decidedAt?: string | null
+    reason?: string | null
+  }>
+}
+
+export type InternalHiringRequisition = {
+  jobRequisitionId: number
+  jobTitle: string
+  departmentId: number
+  departmentCode: string
+  departmentName: string
+  positionId?: number | null
+  positionCode?: string | null
+  employmentTypeId?: number | null
+  employmentTypeCode?: string | null
+  workPatternCode: string
+  targetStartDate?: string | null
+  vacancyCount: number
+  hiredCount: number
+  remainingVacancies: number
+}
+
+export type CandidateApplication = {
+  id: number
+  jobRequisitionId: number
+  candidateId: number
+  fullName: string
+  email: string
+  status: string
+  appliedAt: string
+}
+
+export type CandidateInterview = {
+  id: number
+  candidateApplicationId: number
+  scheduledStart: string
+  scheduledEnd: string
+  mode: string
+  status: string
+  result: string
+  notes?: string | null
+}
+
+export type JobOffer = {
+  id: number
+  candidateApplicationId: number
+  offerNumber: string
+  status: string
+  offeredJobTitle: string
+  issuedAt?: string | null
+  expiresAt?: string | null
+  respondedAt?: string | null
+}
+
+export type Vacancy = {
+  id: number
+  jobTitle: string
+  vacancyCount: number
+  departmentName: string
+  employmentTypeName?: string | null
+  jobDescription?: string | null
+  requiredQualifications?: string | null
+  targetStartDate?: string | null
+  openedAt?: string | null
+}
+
+export const employeeCreationApi = {
+  list: (assignedToMe = false) => httpClient<EmployeeCreationInboxItem[]>(`/api/employee-creation-requests?assignedToMe=${assignedToMe}`),
+  mine: () => httpClient<EmployeeCreationInboxItem[]>('/api/employee-creation-requests/mine'),
+  get: (id: number) => httpClient<EmployeeCreationRequest>(`/api/employee-creation-requests/${id}`),
+  createInternal: (request: EmployeeCreationEditableFields & { jobRequisitionId: number }) =>
+    httpClient<EmployeeCreationRequest>('/api/employee-creation-requests/internal', { method: 'POST', body: request }),
+  createFromHiringRequest: (request: EmployeeCreationEditableFields & { hiringRequestId: number }) =>
+    httpClient<EmployeeCreationRequest>('/api/employee-creation-requests/from-hiring-request', { method: 'POST', body: request }),
+  update: (id: number, request: EmployeeCreationEditableFields) =>
+    httpClient<EmployeeCreationRequest>(`/api/employee-creation-requests/${id}`, { method: 'PUT', body: request }),
+  submit: (id: number) => httpClient<EmployeeCreationRequest>(`/api/employee-creation-requests/${id}/submit`, { method: 'POST' }),
+  approve: (id: number) => httpClient<EmployeeCreationRequest>(`/api/employee-creation-requests/${id}/approve`, { method: 'POST' }),
+  return: (id: number, reason: string) => httpClient<EmployeeCreationRequest>(`/api/employee-creation-requests/${id}/return`, { method: 'POST', body: { reason } }),
+  reject: (id: number, reason: string) => httpClient<EmployeeCreationRequest>(`/api/employee-creation-requests/${id}/reject`, { method: 'POST', body: { reason } }),
+  cancel: (id: number) => httpClient<EmployeeCreationRequest>(`/api/employee-creation-requests/${id}/cancel`, { method: 'POST' }),
+  reassign: (id: number, assignedToUserId: string, reason: string) =>
+    httpClient<EmployeeCreationRequest>(`/api/employee-creation-requests/${id}/reassign`, { method: 'POST', body: { assignedToUserId, reason } }),
+  finalize: (id: number) => httpClient<{ request: EmployeeCreationRequest; employee: unknown }>(`/api/employee-creation-requests/${id}/finalize`, { method: 'POST' }),
+}
+
+export const departmentRoleAssignmentsApi = {
+  list: (departmentId: number) => httpClient<DepartmentRoleAssignment[]>(`/api/iam/department-role-assignments/department/${departmentId}`),
+  create: (request: {
+    userId: string
+    roleName: 'DepartmentHead'
+    departmentId: number
+    effectiveFrom: string
+    effectiveTo?: string
+    reason: string
+    assignmentKind: 'PRIMARY' | 'ALTERNATE'
+    assignmentPriority?: number
+  }) => httpClient<DepartmentRoleAssignment>('/api/iam/department-role-assignments', { method: 'POST', body: request }),
+  revise: (id: number, request: { effectiveFrom: string; effectiveTo?: string; assignmentPriority?: number; reason: string }) =>
+    httpClient<DepartmentRoleAssignment>(`/api/iam/department-role-assignments/${id}`, { method: 'PUT', body: request }),
+  end: (id: number, reason: string) => httpClient<DepartmentRoleAssignment>(`/api/iam/department-role-assignments/${id}/end`, { method: 'POST', body: { reason } }),
+  cancel: (id: number, reason: string) => httpClient<DepartmentRoleAssignment>(`/api/iam/department-role-assignments/${id}/cancel`, { method: 'POST', body: { reason } }),
+  history: (id: number) => httpClient<DepartmentRoleAssignmentAudit[]>(`/api/iam/department-role-assignments/${id}/history`),
+}
+
 export const notificationsApi = {
   list: (query: { page?: number; pageSize?: number; unreadOnly?: boolean } = {}) => {
     const params = new URLSearchParams({
@@ -126,11 +345,47 @@ export const hrDashboardApi = {
 }
 
 export const hiringApi = {
-  list: () => requisitionsApi.list().then(page => page.items as unknown as HiringRequest[]),
-  create: (request: { departmentId:number;requestType:JobRequisitionType;jobTitle:string;vacancyCount:number;jobDescription?:string }) => requisitionsApi.create(request),
-  decide: (id: number, request: { decision: 'APPROVE'|'REJECT'|'RETURN'; reason: string }) => requisitionsApi.executiveDecision(id, request.decision, request.reason),
+  list: () => httpClient<HiringRequestRecord[]>('/api/hiring-requests'),
+  create: (request: { candidateApplicationId: number; jobOfferId: number }) =>
+    httpClient<HiringRequestRecord>('/api/hiring-requests', { method: 'POST', body: request }),
+  approve: (id: number, reason?: string) =>
+    httpClient<HiringRequestRecord>(`/api/hiring-requests/${id}/approve`, { method: 'POST', body: { reason } }),
+  reject: (id: number, reason: string) =>
+    httpClient<HiringRequestRecord>(`/api/hiring-requests/${id}/reject`, { method: 'POST', body: { reason } }),
 }
 
+export const employeeHiringApi = {
+  requisitions: () => httpClient<InternalHiringRequisition[]>('/api/employees/hiring-requisitions'),
+}
+
+export const candidateApplicationsApi = {
+  list: (requisitionId: number) => httpClient<CandidateApplication[]>(`/api/job-requisitions/${requisitionId}/applications`),
+  create: (requisitionId: number, request: { fullName: string; email: string }) =>
+    httpClient<CandidateApplication>(`/api/job-requisitions/${requisitionId}/applications`, { method: 'POST', body: request }),
+  changeStatus: (requisitionId: number, applicationId: number, status: string, reason?: string) =>
+    httpClient<CandidateApplication>(`/api/job-requisitions/${requisitionId}/applications/${applicationId}/status`, { method: 'POST', body: { status, reason } }),
+}
+
+export const recruitmentApi = {
+  scheduleInterview: (applicationId: number, request: {
+    candidateApplicationId: number; scheduledStart: string; scheduledEnd: string; timeZoneId: string; interviewMode: string; locationOrMeetingLink?: string
+  }) => httpClient<CandidateInterview>(`/api/recruitment/applications/${applicationId}/interviews`, { method: 'POST', body: request }),
+  interviews: (applicationId: number) => httpClient<CandidateInterview[]>(`/api/recruitment/applications/${applicationId}/interviews`),
+  completeInterview: (interviewId: number, request: { result: string; notes?: string }) =>
+    httpClient<CandidateInterview>(`/api/recruitment/interviews/${interviewId}/complete`, { method: 'POST', body: request }),
+  createOffer: (request: {
+    candidateApplicationId: number; offerNumber: string; offeredJobTitle: string; departmentId: number;
+    positionId?: number; jobTitleId?: number; employmentTypeId?: number; proposedStartDate?: string;
+    currencyCode?: string; salaryBasis?: string; proposedSalary?: number; expiresAt?: string
+  }) => httpClient<JobOffer>('/api/recruitment/offers', { method: 'POST', body: request }),
+  sendOffer: (offerId: number) => httpClient<JobOffer>(`/api/recruitment/offers/${offerId}/send`, { method: 'POST' }),
+  respondToOffer: (offerId: number, status: 'ACCEPTED' | 'DECLINED', reason?: string) =>
+    httpClient<JobOffer>(`/api/recruitment/offers/${offerId}/respond`, { method: 'POST', body: { status, reason } }),
+}
+
+export const vacanciesApi = {
+  list: (page = 1, pageSize = 100) => httpClient<{ items: Vacancy[]; page: number; pageSize: number; totalCount: number; totalPages: number }>(`/api/vacancies?page=${page}&pageSize=${pageSize}`),
+}
 export const attendanceApi = {
   list: () => httpClient<Entry[]>('/attendance'),
   save: (request: unknown) => httpClient<Entry>('/attendance', { method: 'POST', body: request }),
