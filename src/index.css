@@ -3,32 +3,44 @@
 
 @theme {
   --font-sans: 'IBM Plex Sans Arabic', system-ui, sans-serif;
-  --color-ink: #f3f3fc;
-  --color-muted: #aab4cb;
-  --color-line: #252c42;
-  --color-canvas: #0c101e;
-  --color-surface: #111625;
-  --color-raised: #171d30;
-  --color-brand: #bdaaff;
-  --color-primary: #624ce1;
-  --color-night: #080b16;
-  --color-mint: #8ce7bc;
-  --color-gold: #f4cb72;
-  --color-wash: #211d3f;
-  --color-control: #565f7e;
-  --shadow-surface: 0 1px 0 #ffffff05 inset, 0 8px 20px #04061129;
-  --shadow-raised: 0 18px 55px #04061170;
+  --radius-panel: 1rem;
+  --radius-control: 0.75rem;
+  --spacing-control: 2.75rem;
+  --color-ink: #253746;
+  --color-muted: #637787;
+  --color-line: #dfe7ed;
+  --color-canvas: #f5f8fa;
+  --color-surface: #ffffff;
+  --color-raised: #f7f9fb;
+  --color-brand: #193b55;
+  --color-primary: #286584;
+  --color-primary-hover: #245775;
+  --color-night: #17354d;
+  --color-mint: #8bcdb7;
+  --color-gold: #865b08;
+  --color-wash: #e6f0f6;
+  --color-control: #b7c6d0;
+  --color-success: #216745;
+  --color-success-soft: #e9f5ee;
+  --color-warning: #80570a;
+  --color-warning-soft: #fff4dc;
+  --color-danger: #a33148;
+  --color-danger-soft: #fff0f2;
+  --color-info: #365e7d;
+  --color-info-soft: #edf4f8;
+  --color-disabled: #e9eef2;
+  --shadow-surface: 0 1px 2px #18324a0a, 0 5px 16px #18324a0b;
+  --shadow-raised: 0 18px 44px #122c4233;
 }
 
 @layer base {
   body {
-    @apply bg-canvas text-sm leading-relaxed text-ink;
-    background-image: radial-gradient(ellipse 70rem 42rem at 88% 0%, #171831 0%, transparent 74%);
+    @apply bg-surface text-sm leading-relaxed text-ink;
   }
   button, select { @apply cursor-pointer; }
   button:disabled, select:disabled { @apply cursor-not-allowed; }
   html {
-    color-scheme: dark;
+    color-scheme: light;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }
@@ -53,4 +65,156 @@
 @keyframes dialog-in {
   from { opacity: 0; transform: translateY(6px); }
   to { opacity: 1; transform: translateY(0); }
+}
+
+/* The application shell uses the reference navy while page content stays white. */
+#navigation {
+  color: #fff;
+  background-color: var(--color-brand);
+  border-color: rgb(255 255 255 / 14%);
+}
+
+#navigation > div {
+  border-color: rgb(255 255 255 / 14%);
+}
+
+#navigation .text-muted {
+  color: #cad8e2;
+}
+
+#navigation nav button {
+  color: #d8e3eb;
+  background-color: transparent;
+}
+
+#navigation nav button:hover:not(:disabled),
+#navigation > div button:hover:not(:disabled) {
+  color: #fff;
+  background-color: var(--color-primary-hover);
+}
+
+#navigation nav button[aria-current="page"] {
+  color: #fff;
+  background-color: var(--color-primary-hover);
+  box-shadow: inset 0 0 0 1px rgb(169 205 223 / 28%);
+}
+
+#navigation nav button[aria-current="page"] > .absolute {
+  background-color: var(--color-mint);
+}
+
+#navigation nav button:active:not(:disabled),
+#navigation > div button:active:not(:disabled) {
+  background-color: var(--color-night);
+}
+
+#navigation > div button {
+  color: #d8e3eb;
+  background-color: transparent;
+  border-color: rgb(255 255 255 / 18%);
+}
+
+#navigation button:focus-visible,
+#navigation + div > header > div > div:first-child > button:focus-visible,
+#navigation + div > header > div > div:last-child > button:focus-visible {
+  outline: 2px solid #a9cddf;
+  outline-offset: 2px;
+}
+
+#navigation button:disabled {
+  color: #a9bbc8;
+  background-color: rgb(255 255 255 / 10%);
+}
+
+#navigation + div > header {
+  color: #fff;
+  background-color: rgb(25 59 85 / 97%);
+  border-color: rgb(255 255 255 / 16%);
+  backdrop-filter: blur(12px);
+}
+
+#navigation + div > header > div > div:first-child > span {
+  color: #d5e1ea;
+}
+
+#navigation + div > header > div > div:first-child > button,
+#navigation + div > header > div > div:last-child > button {
+  color: #fff;
+  background-color: rgb(255 255 255 / 10%);
+  border-color: rgb(255 255 255 / 20%);
+}
+
+#navigation + div > header > div > div:first-child > button:hover:not(:disabled),
+#navigation + div > header > div > div:last-child > button:hover:not(:disabled) {
+  color: #fff;
+  background-color: var(--color-primary-hover);
+  border-color: rgb(169 205 223 / 45%);
+}
+
+#navigation + div > header > div > div:first-child > button:active:not(:disabled),
+#navigation + div > header > div > div:last-child > button:active:not(:disabled) {
+  background-color: var(--color-night);
+}
+
+#navigation + div > header > div > div:first-child > button:disabled,
+#navigation + div > header > div > div:last-child > button:disabled {
+  color: #a9bbc8;
+  background-color: rgb(255 255 255 / 8%);
+}
+
+main nav[aria-label="صفحات الوحدة"] {
+  color: #fff;
+  background-color: var(--color-brand);
+  border-color: rgb(25 59 85 / 22%);
+}
+
+main nav[aria-label="صفحات الوحدة"] button {
+  color: #d8e3eb;
+}
+
+main nav[aria-label="صفحات الوحدة"] button:hover:not(:disabled) {
+  color: #fff;
+  background-color: var(--color-primary-hover);
+}
+
+main nav[aria-label="صفحات الوحدة"] button[aria-current="page"] {
+  color: #fff;
+  background-color: var(--color-primary-hover);
+  box-shadow: inset 0 -2px 0 var(--color-mint);
+}
+
+main [role="group"][aria-label] {
+  padding: 0.5rem;
+  border: 1px solid #c9dbe6;
+  border-radius: var(--radius-control);
+  background-color: var(--color-wash);
+}
+
+main button[aria-pressed="true"][class~="min-h-control"] {
+  color: #fff;
+  border-color: var(--color-primary-hover);
+  background-color: var(--color-primary-hover);
+  box-shadow: inset 0 -2px 0 var(--color-mint);
+}
+
+main button[aria-pressed="true"][class~="min-h-control"]:hover:not(:disabled) {
+  background-color: var(--color-night);
+}
+
+main button[aria-pressed="true"][class~="min-h-control"]:disabled,
+main [role="group"][aria-label] > button:disabled {
+  color: var(--color-muted);
+  border-color: var(--color-line);
+  background-color: var(--color-disabled);
+  box-shadow: none;
+}
+
+main nav[aria-label="صفحات الوحدة"] button:focus-visible,
+main [role="group"][aria-label] button:focus-visible {
+  outline: 2px solid var(--color-brand);
+  outline-offset: 2px;
+}
+
+button:active:not(:disabled) {
+  translate: 0 1px;
 }

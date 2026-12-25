@@ -31,7 +31,7 @@ export function AmountBars({ title, entries }: { title: string; entries: { label
     <h2 className="flex items-center gap-2 text-lg font-bold"><Icon name="chart" size={19} className="text-brand"/>{title}</h2>
     {!entries.length ? <p className="text-muted">لا توجد بيانات مطابقة.</p> : <ul className="grid gap-4">{entries.map(({label, value, tone}) => <li key={label}>
       <div className="mb-1 flex flex-wrap justify-between gap-x-4 gap-y-1"><span className="wrap-anywhere text-muted">{label}</span><bdi className="font-bold tabular-nums">{sar(value)}</bdi></div>
-      <div aria-hidden="true" className="h-2.5 overflow-hidden rounded-full bg-canvas"><div className={`h-full rounded-full ${tone === 'blue' ? 'bg-[#7ab8ff]' : tone === 'amber' ? 'bg-[#f2c565]' : 'bg-brand'}`} style={{width: `${Math.max(0, value / max * 100)}%`}}/></div>
+      <div aria-hidden="true" className="h-2.5 overflow-hidden rounded-full bg-canvas"><div className={`h-full rounded-full ${tone === 'blue' ? 'bg-[#376f96]' : tone === 'amber' ? 'bg-[#a36d0c]' : 'bg-brand'}`} style={{width: `${Math.max(0, value / max * 100)}%`}}/></div>
     </li>)}</ul>}
   </section>
 }
@@ -57,7 +57,7 @@ export function OperationDialog({ dialog, close }: { dialog: Dialog; close: () =
         <div className="flex flex-wrap gap-2 border-t border-line pt-4"><button className={primary}>{busy&&<BusyMark/>}{busy ? 'جارٍ التنفيذ…' : dialog.confirm}</button><button type="button" className={secondary} onClick={close}>إلغاء</button></div>
       </fieldset>
       {busy && <p className="mt-3 text-muted" role="status">جارٍ إرسال العملية إلى Backend…</p>}
-      {error && <p className="mt-3 flex items-start gap-2 rounded-xl border border-[#603346] bg-[#35202d] p-3 text-[#ffa8b6]" role="alert"><Icon name="alert" size={18} className="mt-0.5"/>{error}</p>}
+      {error && <p className="mt-3 flex items-start gap-2 rounded-xl border border-danger/25 bg-danger-soft p-3 text-danger" role="alert"><Icon name="alert" size={18} className="mt-0.5"/>{error}</p>}
     </form>
   </Modal>
 }

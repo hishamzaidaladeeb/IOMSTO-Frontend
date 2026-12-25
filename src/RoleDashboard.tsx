@@ -35,7 +35,7 @@ export function ModuleMatrix({ rules, action }: { rules: Rules; action?: (role: 
 function Section({ label, title, icon, path, go, children }: { label: string; title: string; icon: string; path?: string; go: Props['go']; children: ReactNode }) {
   return <section className={`${panel} overflow-hidden`}>
     <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-4 sm:px-5">
-      <div className="flex items-center gap-3"><span className="grid size-10 shrink-0 place-items-center rounded-xl bg-[#242046] text-brand"><Icon name={icon} size={19}/></span><div><p className="font-medium text-muted">{label}</p><h2 className="text-lg leading-tight font-bold">{title}</h2></div></div>
+      <div className="flex items-center gap-3"><span className="grid size-10 shrink-0 place-items-center rounded-xl bg-wash text-brand"><Icon name={icon} size={19}/></span><div><p className="font-medium text-muted">{label}</p><h2 className="text-lg leading-tight font-bold">{title}</h2></div></div>
       {path && <button className={`${secondary} border-transparent text-brand`} onClick={() => go(path)}>عرض الكل <Icon name="arrow" size={16}/></button>}
     </div>
     {children}
@@ -89,7 +89,7 @@ export default function RoleDashboard({ actor, people, requests, rows, correctio
     <div className="space-y-2.5 p-4 sm:p-5">{['حاضر','بانتظار الانصراف','متأخر','غائب','لم يسجّل بعد'].map((s,i) => {
       const count = todays.filter(e => e.status === s).length
       return <button key={s} className="grid min-h-11 w-full grid-cols-[minmax(0,1fr)_minmax(35px,1fr)_2ch] items-center gap-2 rounded-lg px-2 text-start hover:bg-canvas" onClick={() => go(todayLink(s))}>
-        <span>{s}</span><span className="h-2 overflow-hidden rounded-full bg-canvas"><span className="block h-full rounded-full" style={{width:`${todays.length ? count/todays.length*100 : 0}%`,background:['#69dbab','#85b6ff','#f2c565','#f397a9','#8794af'][i]}}/></span><strong>{count}</strong>
+        <span>{s}</span><span className="h-2 overflow-hidden rounded-full bg-canvas"><span className="block h-full rounded-full" style={{width:`${todays.length ? count/todays.length*100 : 0}%`,background:['#347b55','#376f96','#a36d0c','#b64255','#738697'][i]}}/></span><strong>{count}</strong>
       </button>
     })}</div>
   </Section>

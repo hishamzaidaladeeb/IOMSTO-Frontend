@@ -32,7 +32,7 @@ function ProjectFinancials({ projects, portfolio, go }: { projects: Project[]; p
   return <>
     <Stats items={[
       ['الميزانية', amount(budget), 'briefcase'], ['التكاليف الفعلية', amount(cost), 'file'],
-      ['فرق الميزانية', <span className={cost > budget ? 'text-[#ffa8b6]' : 'text-brand'}>{amount(budget - cost)}</span>, 'chart'],
+      ['فرق الميزانية', <span className={cost > budget ? 'text-danger' : 'text-brand'}>{amount(budget - cost)}</span>, 'chart'],
       ['استهلاك الميزانية', budget > 0 ? <bdi>{percent(cost / budget)}</bdi> : '—', 'trend'],
     ]}/>
     <div className="grid gap-4 xl:grid-cols-2">
@@ -76,7 +76,7 @@ function Download({ file }: { file: File }) {
   }}><Icon name="download" size={16}/><span className="wrap-anywhere">{file.name}</span></button>
 }
 function Bar({ percent }: { percent: number }) {
-  return <div className="flex items-center gap-3"><div role="progressbar" aria-label="نسبة الإنجاز" aria-valuenow={percent} className="h-2.5 min-w-20 flex-1 overflow-hidden rounded-full bg-[#262f49]"><div className="h-full rounded-full bg-brand" style={{ width: `${percent}%` }}/></div><bdi className="font-bold">{percent}%</bdi></div>
+  return <div className="flex items-center gap-3"><div role="progressbar" aria-label="نسبة الإنجاز" aria-valuenow={percent} className="h-2.5 min-w-20 flex-1 overflow-hidden rounded-full bg-raised"><div className="h-full rounded-full bg-brand" style={{ width: `${percent}%` }}/></div><bdi className="font-bold">{percent}%</bdi></div>
 }
 
 export default function Projects({ actor, path, people, accounts, projects, go, save, notify, toast }: Props) {
@@ -225,7 +225,7 @@ export default function Projects({ actor, path, people, accounts, projects, go, 
   function taskBoard(entries: {p:Project;t:Task}[]) {
     return <div className="grid gap-3 lg:grid-cols-3">{states.map(state => {
       const list=entries.filter(({t})=>taskStatus(t)===state)
-      return <section key={state} className={`${panel} min-w-0 bg-[#101525] p-3`}><h2 className="mb-3 flex items-center justify-between gap-2 font-bold"><span>{state}</span><span className="rounded-full bg-line px-2">{list.length}</span></h2><ul className="grid gap-2">{list.map(({p,t})=><li key={t.id}><button className={`${panel} grid min-h-20 w-full gap-1 p-3 text-start hover:border-brand`} onClick={()=>go(taskPath(p,t))}><strong className="wrap-anywhere">{t.name}</strong><span className="text-muted">{person(t.assignee)} · {p.title}</span><Bar percent={t.progress}/></button></li>)}</ul>{!list.length&&<p className="rounded-lg border border-dashed border-line p-3 text-muted">لا توجد مهام بهذه الحالة.</p>}</section>
+      return <section key={state} className={`${panel} min-w-0 bg-raised p-3`}><h2 className="mb-3 flex items-center justify-between gap-2 font-bold"><span>{state}</span><span className="rounded-full bg-line px-2">{list.length}</span></h2><ul className="grid gap-2">{list.map(({p,t})=><li key={t.id}><button className={`${panel} grid min-h-20 w-full gap-1 p-3 text-start hover:border-brand`} onClick={()=>go(taskPath(p,t))}><strong className="wrap-anywhere">{t.name}</strong><span className="text-muted">{person(t.assignee)} · {p.title}</span><Bar percent={t.progress}/></button></li>)}</ul>{!list.length&&<p className="rounded-lg border border-dashed border-line p-3 text-muted">لا توجد مهام بهذه الحالة.</p>}</section>
     })}</div>
   }
   const boardToggle = <button className={secondary} aria-pressed={board} onClick={()=>setBoard(!board)}><Icon name={board?'clipboard':'grid'} size={17}/>{board?'عرض الجدول':'عرض Kanban'}</button>
@@ -262,7 +262,7 @@ export default function Projects({ actor, path, people, accounts, projects, go, 
       return <><Heading title="إدارة المشاريع" desc="تابع المشاريع والمهام المتاحة في نطاق حسابك." action={actor.role === 'ProjectManager' && <div className="flex flex-wrap gap-2"><button className={secondary} onClick={() => go(`${base}/finance`)}><Icon name="chart" size={17}/>مقارنة التكاليف</button><button className={primary} onClick={() => changeProject()}><Icon name="plus" size={17}/>إنشاء مشروع</button></div>}/>
         <div className={`${panel} grid gap-3 p-4 sm:grid-cols-2`}><Label name="بحث في المشاريع"><input type="search" className={field} value={query} onChange={e => setQuery(e.target.value)}/></Label><Label name={actor.role === 'ProjectManager' ? 'حالة المشروع' : 'حالة المهام ضمن نطاقك'}><select className={field} value={status} onChange={e=>setStatus(e.target.value)}><option value="">كل الحالات</option>{projectStates.map(s=><option key={s}>{s}</option>)}</select></Label></div>
         <p role="status" className="text-muted">{results.length} من {visible.length} مشاريع في النطاق</p>
-        {results.length ? <div className="grid gap-4 lg:grid-cols-2">{results.map(p => <article key={p.id} className={`${panel} space-y-4 p-5`}><div className="flex items-start justify-between gap-2"><div><bdi className="text-muted">{p.id}</bdi><h2 className="text-xl font-bold wrap-anywhere">{p.title}</h2></div><span className="grid size-10 shrink-0 place-items-center rounded-xl bg-[#252048] text-brand"><Icon name={financeOnly ? 'chart' : 'briefcase'}/></span></div>
+        {results.length ? <div className="grid gap-4 lg:grid-cols-2">{results.map(p => <article key={p.id} className={`${panel} space-y-4 p-5`}><div className="flex items-start justify-between gap-2"><div><bdi className="text-muted">{p.id}</bdi><h2 className="text-xl font-bold wrap-anywhere">{p.title}</h2></div><span className="grid size-10 shrink-0 place-items-center rounded-xl bg-wash text-brand"><Icon name={financeOnly ? 'chart' : 'briefcase'}/></span></div>
           <div className="flex flex-wrap items-center justify-between gap-2"><Badge status={phase(p,projectTasks(actor,p))}/><span className="text-muted">النهاية المخططة: {formatDay(p.end)}</span></div><p className="text-muted wrap-anywhere">{p.objective}</p><div className="rounded-xl border border-line bg-canvas p-3"><p className="mb-1 font-medium text-muted">إنجاز المهام في نطاقك</p><Bar percent={progressOf(projectTasks(actor,p))}/></div>
           <button className={secondary} onClick={() => go(projectPath(p))}>عرض تفاصيل المشروع</button></article>)}</div> : <EmptyView>لا توجد مشاريع مطابقة ضمن نطاق حسابك.</EmptyView>}</>
     }

@@ -181,7 +181,7 @@ export default function RecruitmentWorkspace({ page, actor, toast }: Props) {
   ])
   return <section className="space-y-4">
     <Heading title={title[0]} desc={title[1]}/>
-    {error && <div role="alert" className="rounded-xl border border-[#603346] bg-[#35202d] p-3 text-[#ffa8b6]">{error}<button className={`${secondary} ms-2`} onClick={() => void load()}>إعادة المحاولة</button></div>}
+    {error && <div role="alert" className="rounded-xl border border-danger/25 bg-danger-soft p-3 text-danger">{error}<button className={`${secondary} ms-2`} onClick={() => void load()}>إعادة المحاولة</button></div>}
     {loading ? <p role="status" aria-busy="true"><BusyMark/> جارٍ تحميل البيانات…</p> : <>
       {page === 'jobs' && (vacancies.length ? <Table headers={['المسمى الوظيفي','القسم','الشواغر','نوع التوظيف','المباشرة','التفاصيل']} rows={vacancies.map(item => [item.jobTitle,item.departmentName,item.vacancyCount,item.employmentTypeName||'—',item.targetStartDate||'—',item.jobDescription||item.requiredQualifications||'—'])}/> : <div className={`${panel} p-6 text-center text-muted`}>لا توجد شواغر منشورة.</div>)}
       {page === 'candidates' && <>
@@ -226,7 +226,7 @@ export default function RecruitmentWorkspace({ page, actor, toast }: Props) {
           {createdOffer.status === 'ACCEPTED' && ['HrManager','SystemAdmin'].includes(actor.role) && <button className={primary} disabled={saving} onClick={() => void createHiringRequest()}>بدء طلب التعيين</button>}
         </div></div>}
         <p className="text-muted">لا يوفر Backend حاليًا Endpoint لقائمة العروض؛ هذه الواجهة تعرض فقط نتيجة العرض المنشأ في هذه الجلسة حتى توفير API قراءة.</p>
-        {createdHiringRequest && <p role="status" className="rounded-lg bg-[#153331] p-3 text-brand">طلب التعيين #{createdHiringRequest.id} · {createdHiringRequest.status}</p>}
+        {createdHiringRequest && <p role="status" className="rounded-lg bg-success-soft p-3 text-brand">طلب التعيين #{createdHiringRequest.id} · {createdHiringRequest.status}</p>}
       </>}
       {page === 'hiring-requests' && (hiringRequests.length ? <Table headers={['رقم الطلب','الحالة','طلب المرشح','العرض','الموافقة الحالية','الإجراء']} rows={hiringRequests.map(item => {
         const pending = item.approvals.find(approval => approval.decision === 'PENDING')

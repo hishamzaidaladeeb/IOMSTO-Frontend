@@ -31,8 +31,8 @@ function directoryDepartment(path:string){
 }
 const mailPath = (l:Letter) => `/${l.kind}/${l.id}`
 const errorText = (e:unknown) => e instanceof Error?e.message:'تعذّر إتمام العملية. حاول مرة أخرى.'
-const soft = 'bg-[#153331] text-[#92ebc5]'
-const errorStyle = 'rounded-xl border border-[#603346] bg-[#35202d] p-3 text-[#ffa8b6]'
+const soft = 'bg-success-soft text-success'
+const errorStyle = 'rounded-xl border border-danger/25 bg-danger-soft p-3 text-danger'
 const routeNames:Record<string,string> = {...Object.fromEntries(groups.flatMap(g=>g.items.map(([key,label])=>[key,label]))),orgUnits:modules.orgUnits.title,dashboard:'لوحة العمل',requests:'طلبات التوظيف',inbox:'مهامي',directory:'دليل الموظفين',reports:'التقارير',profile:'الملف الوظيفي',request:'تفاصيل الطلب',notifications:'الإشعارات',password:'تغيير كلمة المرور',system:'حالات الواجهة','employee-creation-requests':'طلبات إنشاء الموظفين','department-head-assignments':'تعيينات رؤساء الأقسام','hiring-requests':'طلبات التعيين'}
 routeNames.projects = 'إدارة المشاريع'
 Object.assign(routeNames,units)
@@ -47,7 +47,7 @@ const legacyGroups = [
   {title:'واجهات إضافية',items:groups[4].items.slice(1)},
 ]
 
-function Logo(){return <span className="flex items-center gap-3"><span className="grid size-11 shrink-0 place-items-center rounded-[13px] border border-brand/50 bg-linear-to-br from-[#8871ff] to-[#5941d0] text-white shadow-[0_4px_18px_#7d60ff40]"><Icon name="layers" size={23}/></span><span><strong dir="ltr" className="block text-left text-xl leading-none font-bold tracking-[.15em]">IOMSTO</strong><span className="mt-1 block text-muted">مساحة العمل المؤسسية</span></span></span>}
+function Logo({inverse=false}:{inverse?:boolean}){return <span className="flex items-center gap-3"><span className="grid size-11 shrink-0 place-items-center rounded-xl border border-brand/20 bg-primary text-white shadow-surface"><Icon name="layers" size={23}/></span><span><strong dir="ltr" className="block text-left text-xl leading-none font-bold tracking-[.15em]">IOMSTO</strong><span className={`mt-1 block ${inverse?'text-[#c3d2df]':'text-muted'}`}>مساحة العمل المؤسسية</span></span></span>}
 function Empty({children}:{children:ReactNode}){return <div className={`${panel} grid min-h-40 justify-items-center gap-3 p-7 text-center text-muted`}><EmptyMark/>{children}</div>}
 function Data({items}:{items:[string,string][]}){return <dl className={`${panel} grid gap-3 p-4 sm:grid-cols-2 sm:p-5`}>{items.map(([label,value])=><div key={label} className="min-w-0 rounded-xl bg-canvas px-4 py-3"><dt className="text-muted">{label}</dt><dd className="mt-1 font-semibold wrap-anywhere"><bdi>{value||'—'}</bdi></dd></div>)}</dl>}
 function PasswordFields({change=false}:{change?:boolean}){return <>
@@ -74,47 +74,47 @@ function newPassword(data:FormData){
   return value
 }
 const authAreas = [['users','الموارد البشرية'],['file','الرواتب'],['briefcase','المشاريع']]
-const authInput = 'min-h-[50px] w-full min-w-0 rounded-xl border border-[#4c5572] bg-surface px-3.5 text-sm text-[#f2f2fb] placeholder:text-[#aab4cb] hover:border-[#a595ff] focus:border-[#a595ff] focus-visible:outline-[#a595ff]'
-const authButton = 'inline-flex min-h-[50px] w-full items-center justify-between gap-2 rounded-xl bg-[#6450db] px-4 text-base font-semibold text-white transition-colors hover:bg-[#5540c8] focus-visible:outline-[#6450db] disabled:bg-[#25283a] disabled:text-[#aab4cb]'
+const authInput = 'min-h-control w-full min-w-0 rounded-control border border-control bg-surface px-3.5 text-sm text-ink placeholder:text-muted hover:border-brand/70 focus:border-brand focus-visible:outline-brand'
+const authButton = 'inline-flex min-h-control w-full items-center justify-between gap-2 rounded-control bg-primary px-4 text-base font-semibold text-white transition-colors hover:bg-primary-hover focus-visible:outline-brand disabled:bg-disabled disabled:text-muted'
 
 function AuthArtwork(){
   const uid=useId()
   return <svg aria-hidden="true" viewBox="0 0 560 350" className="mx-auto block h-full w-full max-w-[555px]" fill="none">
     <defs>
-      <pattern id={`${uid}-dots`} width="16" height="16" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1" fill="#c4b8ff" opacity=".28"/></pattern>
+      <pattern id={`${uid}-dots`} width="16" height="16" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1" fill="#bdd2e1" opacity=".28"/></pattern>
       <radialGradient id={`${uid}-fade`}><stop offset=".22" stopColor="white"/><stop offset="1" stopColor="white" stopOpacity="0"/></radialGradient>
       <mask id={`${uid}-mask`}><ellipse cx="284" cy="175" rx="282" ry="175" fill={`url(#${uid}-fade)`}/></mask>
-      <linearGradient id={`${uid}-edge`} x1="130" y1="40" x2="435" y2="310" gradientUnits="userSpaceOnUse"><stop stopColor="#e2d7ff"/><stop offset=".48" stopColor="#9983ff"/><stop offset="1" stopColor="#4d3a92"/></linearGradient>
-      <linearGradient id={`${uid}-fill`} x1="136" y1="40" x2="428" y2="302" gradientUnits="userSpaceOnUse"><stop stopColor="#966fff" stopOpacity=".28"/><stop offset="1" stopColor="#3c2b76" stopOpacity=".07"/></linearGradient>
+      <linearGradient id={`${uid}-edge`} x1="130" y1="40" x2="435" y2="310" gradientUnits="userSpaceOnUse"><stop stopColor="#d7e5ef"/><stop offset=".48" stopColor="#88afc9"/><stop offset="1" stopColor="#315474"/></linearGradient>
+      <linearGradient id={`${uid}-fill`} x1="136" y1="40" x2="428" y2="302" gradientUnits="userSpaceOnUse"><stop stopColor="#6f99b6" stopOpacity=".28"/><stop offset="1" stopColor="#294762" stopOpacity=".07"/></linearGradient>
     </defs>
-    <g mask={`url(#${uid}-mask)`}><rect width="560" height="350" fill={`url(#${uid}-dots)`}/><path d="M20 175H540M280 8v334M73 281 493 63M79 66l404 219" stroke="#9384ca" strokeOpacity=".35" strokeDasharray="3 8"/></g>
+    <g mask={`url(#${uid}-mask)`}><rect width="560" height="350" fill={`url(#${uid}-dots)`}/><path d="M20 175H540M280 8v334M73 281 493 63M79 66l404 219" stroke="#8caec3" strokeOpacity=".35" strokeDasharray="3 8"/></g>
     <g strokeLinejoin="round">
       {[94,72,50,28,6].map((offset,i)=><g key={offset} transform={`translate(0 ${offset})`}>
         <path d="M115 117 264 35a29 29 0 0 1 28 0l151 82a15 15 0 0 1 0 26l-151 83a29 29 0 0 1-28 0l-149-83a15 15 0 0 1 0-26Z" fill={`url(#${uid}-fill)`} stroke={`url(#${uid}-edge)`} strokeOpacity={.37+i*.13}/>
       </g>)}
-      <path d="m205 134 71-39 72 39-72 40-71-40Z" fill="#a58aff" fillOpacity=".16" stroke="#b9a2ff" strokeOpacity=".65"/>
-      <path d="m250 134 26-14 27 14-27 15-26-15Z" fill="#b596ff" stroke="#e2d3ff"/>
-      <path d="M103 134v88m175-83v73m173-78v88m-173 12v85" stroke="#a294ff" strokeOpacity=".6" strokeDasharray="3 6"/>
-      <circle cx="103" cy="134" r="3.2" fill="#d9c9ff"/><circle cx="451" cy="134" r="3.2" fill="#d9c9ff"/><circle cx="278" cy="233" r="3.2" fill="#d9c9ff"/><circle cx="278" cy="325" r="2.5" fill="#a38cff"/>
-      <path d="M61 134h29m376 0h32m-228 191h-29m44 0h29" stroke="#a38cff" strokeOpacity=".48"/>
+      <path d="m205 134 71-39 72 39-72 40-71-40Z" fill="#7da7c3" fillOpacity=".16" stroke="#afc9db" strokeOpacity=".65"/>
+      <path d="m250 134 26-14 27 14-27 15-26-15Z" fill="#8fb1c9" stroke="#d6e3ed"/>
+      <path d="M103 134v88m175-83v73m173-78v88m-173 12v85" stroke="#91b4cc" strokeOpacity=".6" strokeDasharray="3 6"/>
+      <circle cx="103" cy="134" r="3.2" fill="#c9dbe8"/><circle cx="451" cy="134" r="3.2" fill="#c9dbe8"/><circle cx="278" cy="233" r="3.2" fill="#c9dbe8"/><circle cx="278" cy="325" r="2.5" fill="#91b4cc"/>
+      <path d="M61 134h29m376 0h32m-228 191h-29m44 0h29" stroke="#91b4cc" strokeOpacity=".48"/>
     </g>
   </svg>
 }
 function AuthIdentity(){
-  return <aside className="relative isolate flex min-w-0 flex-col overflow-hidden rounded-[22px] border border-[#342d54] bg-[#10122b] px-5 py-4 text-white shadow-raised sm:px-8 lg:rounded-[28px] lg:px-9 lg:py-8 xl:px-12">
-    <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10 bg-[radial-gradient(ellipse_at_22%_48%,#382965_0%,transparent_72%)]"/>
+  return <aside className="relative isolate flex min-w-0 flex-col overflow-hidden rounded-[22px] border border-[#31516b] bg-night px-5 py-4 text-white shadow-raised sm:px-8 lg:rounded-[28px] lg:px-9 lg:py-8 xl:px-12">
+    <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10 bg-[radial-gradient(ellipse_at_22%_48%,#245777_0%,transparent_72%)]"/>
     <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
-      <Logo/>
-      <span className="inline-flex items-center gap-2 rounded-full border border-[#7266a2] px-3 py-1 font-medium text-[#dfe1f4] lg:hidden"><span className="size-1.5 rounded-full bg-[#7ceab8]"/>بوابة IOMSTO</span>
-      <span lang="en" dir="ltr" className="hidden items-center gap-2 tracking-[.14em] text-[#b8c0da] xl:inline-flex"><span className="size-1.5 rounded-full bg-[#7ceab8]"/>WORKSPACE</span>
+      <Logo inverse/>
+      <span className="inline-flex items-center gap-2 rounded-full border border-[#54748b] px-3 py-1 font-medium text-[#d5e1ea] lg:hidden"><span className="size-1.5 rounded-full bg-[#7dccaa]"/>بوابة IOMSTO</span>
+      <span lang="en" dir="ltr" className="hidden items-center gap-2 tracking-[.14em] text-[#bccbd8] xl:inline-flex"><span className="size-1.5 rounded-full bg-[#7dccaa]"/>WORKSPACE</span>
     </div>
     <div className="my-auto hidden pt-12 pb-6 lg:block">
-      <p className="inline-flex items-center gap-2.5 rounded-full border border-brand/30 bg-wash px-3.5 py-1.5 font-semibold text-[#e6dfff]"><span className="size-2 rounded-full bg-mint"/>نظام إدارة الموارد والعمليات</p>
-      <h2 className="mt-4 text-[clamp(2.45rem,3.9vw,4.25rem)] leading-[1.15] font-bold">كل ما تحتاجه للعمل،<br/><span className="text-[#b7a6ff]">في مكان واحد.</span></h2>
-      <p className="mt-4 max-w-[35ch] text-base leading-relaxed text-[#b8c0da]">شؤون الموظفين والرواتب والمشاريع، في مساحة عمل مخصّصة لدورك.</p>
+      <p className="inline-flex items-center gap-2.5 rounded-full border border-brand/30 bg-white/10 px-3.5 py-1.5 font-semibold text-[#e2edf5]"><span className="size-2 rounded-full bg-[#88c9a5]"/>نظام إدارة الموارد والعمليات</p>
+      <h2 className="mt-4 text-[clamp(2.45rem,3.9vw,4.25rem)] leading-[1.15] font-bold">كل ما تحتاجه للعمل،<br/><span className="text-[#a8c6db]">في مكان واحد.</span></h2>
+      <p className="mt-4 max-w-[35ch] text-base leading-relaxed text-[#bccbd8]">شؤون الموظفين والرواتب والمشاريع، في مساحة عمل مخصّصة لدورك.</p>
       <div className="mt-2 h-[clamp(12rem,22vw,22rem)]"><AuthArtwork/></div>
     </div>
-    <ul className="hidden grid-cols-3 gap-2 border-t border-[#37335d] pt-5 text-[#dfe1f4] lg:grid">{authAreas.map(([icon,label],i)=><li key={label} className="flex flex-wrap items-center gap-2 rounded-xl border border-[#37335d] bg-night/50 px-3 py-2.5"><Icon name={icon} size={17} className={['text-brand','text-gold','text-mint'][i]}/>{label}</li>)}</ul>
+    <ul className="hidden grid-cols-3 gap-2 border-t border-[#35536c] pt-5 text-[#d5e1ea] lg:grid">{authAreas.map(([icon,label],i)=><li key={label} className="flex flex-wrap items-center gap-2 rounded-xl border border-[#35536c] bg-night/50 px-3 py-2.5"><Icon name={icon} size={17} className={['text-[#b8d0df]','text-[#e4bd6a]','text-[#88c9a5]'][i]}/>{label}</li>)}</ul>
   </aside>
 }
 
@@ -149,15 +149,15 @@ function Auth({path,users,letters,signIn,reset,redeem,go,loginEmail,setLoginEmai
   const letter=letters.find(l=>l.id===token&&l.kind===kind&&!l.used&&l.expires>Date.now())
   const forgot=kind==='forgot'
   const titles=forgot?['استعادة كلمة المرور','أدخل البريد الإلكتروني لحساب العرض.']:link?[kind==='activate'?'تفعيل حساب الموظف':'إعادة تعيين كلمة المرور','عيّن كلمة مرور خاصة بهذه الجلسة.']:['تسجيل الدخول','أدخل بيانات حسابك للوصول إلى مساحة العمل الخاصة بك.']
-  return <main className="min-h-dvh bg-[#090c17] p-3 text-[#f2f2fb] sm:p-5 lg:grid lg:grid-cols-[minmax(0,44fr)_minmax(0,56fr)] lg:gap-4">
+  return <main className="min-h-dvh bg-surface p-3 text-ink sm:p-5 lg:grid lg:grid-cols-[minmax(0,44fr)_minmax(0,56fr)] lg:gap-4">
     <AuthIdentity/>
     <div className="flex min-w-0 flex-col px-3 sm:px-8 lg:px-9">
-    <div className="hidden min-h-14 justify-end pt-2 lg:flex"><span className="inline-flex h-fit items-center gap-2 rounded-full border border-[#303754] bg-surface px-3 py-1 font-semibold text-[#c5baff]"><span className="size-1.5 rounded-full bg-[#6ce0ae]"/>بوابة IOMSTO</span></div>
+    <div className="hidden min-h-14 justify-end pt-2 lg:flex"><span className="inline-flex h-fit items-center gap-2 rounded-full border border-line bg-surface px-3 py-1 font-semibold text-brand"><span className="size-1.5 rounded-full bg-success"/>بوابة IOMSTO</span></div>
     <section aria-labelledby="auth-title" className="mx-auto my-auto w-full max-w-[450px] space-y-6 py-8 sm:py-10">
       <header className="space-y-2.5">
-        <span className="inline-flex items-center gap-2 font-semibold text-[#c5baff]"><span className="grid size-8 place-items-center rounded-lg bg-[#242048]"><Icon name="shield" size={17}/></span>بوابة الموظفين</span>
+        <span className="inline-flex items-center gap-2 font-semibold text-brand"><span className="grid size-8 place-items-center rounded-lg bg-wash"><Icon name="shield" size={17}/></span>بوابة الموظفين</span>
         <h1 id="auth-title" className="text-[clamp(2rem,4vw,3.25rem)] leading-tight font-bold">{titles[0]}</h1>
-        <p className="text-base text-[#aab4cb]">{titles[1]}</p>
+        <p className="text-base text-muted">{titles[1]}</p>
       </header>
       {message&&<p role="status" className={`rounded-lg p-3 ${soft}`}>{message}</p>}
       {link?(letter?<Form action={kind==='activate'?'تفعيل الحساب':'حفظ كلمة المرور'} submit={async d=>redeem(letter,newPassword(d))}><p className="text-muted"><bdi>{letter.email}</bdi></p><PasswordFields/></Form>:<p role="alert" className={errorStyle}>الرابط غير صالح أو منتهي أو استُخدم بالفعل. الروابط تعمل داخل الجلسة التي أُنشئت فيها فقط.</p>):forgot?<><Form action="طلب رابط إعادة التعيين" submit={async d=>setSent({letter:reset(val(d,'email'))})}><Label name="البريد الإلكتروني"><input className={field} required type="email" name="email" dir="ltr" autoComplete="email" defaultValue={loginEmail}/></Label></Form>{sent&&<div role="status" className={`space-y-2 rounded-lg p-3 ${soft}`}><p>إذا كان الحساب مفعّلًا، يظهر رابط الاستعادة هنا في حالة الدعوة من Backend. لم يُرسل بريد فعلي.</p>{sent.letter&&<a className={secondary} href={`#${mailPath(sent.letter)}`}>فتح رابط إعادة التعيين</a>}</div>}</>:<>
@@ -166,11 +166,13 @@ function Auth({path,users,letters,signIn,reset,redeem,go,loginEmail,setLoginEmai
           <div>
             <div className="flex flex-wrap items-center justify-between gap-x-3">
               <label htmlFor="login-password" className="font-semibold">كلمة المرور</label>
-              <button type="button" className="min-h-11 rounded-md px-1 font-semibold text-[#c5baff] underline decoration-[#8171dc] underline-offset-4 hover:decoration-current" onClick={()=>go('/forgot')}>نسيت كلمة المرور؟</button>
             </div>
             <div className="relative">
               <input id="login-password" value={password} onChange={e=>setPassword(e.target.value)} className={`${authInput} pl-13`} placeholder="••••••••" required type={reveal?'text':'password'} name="password" autoComplete="current-password" dir="ltr"/>
-              <button type="button" aria-label="إظهار كلمة المرور" aria-pressed={reveal} className="absolute end-[3px] bottom-[3px] grid size-11 place-items-center rounded-lg text-[#aab4cb] hover:bg-[#242048] hover:text-[#6450db]" onClick={()=>setReveal(!reveal)}><Icon name={reveal?'eye-off':'eye'} size={19}/></button>
+              <button type="button" aria-label="إظهار كلمة المرور" aria-pressed={reveal} className="absolute end-[3px] bottom-[3px] grid size-11 place-items-center rounded-lg text-muted hover:bg-wash hover:text-brand" onClick={()=>setReveal(!reveal)}><Icon name={reveal?'eye-off':'eye'} size={19}/></button>
+            </div>
+            <div className="flex justify-end">
+              <button type="button" className="min-h-11 rounded-md px-1 font-semibold text-brand underline decoration-brand underline-offset-4 hover:decoration-current" onClick={()=>go('/forgot')}>نسيت كلمة المرور؟</button>
             </div>
           </div>
         </Form>
@@ -178,9 +180,9 @@ function Auth({path,users,letters,signIn,reset,redeem,go,loginEmail,setLoginEmai
       </>}
       {(link||forgot)&&<button className={secondary} onClick={()=>go('/login')}>العودة لتسجيل الدخول</button>}
     </section>
-    <footer className="mx-auto flex w-full max-w-[450px] flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-[#252d45] pt-4 pb-3 text-[#aab4cb]">
+    <footer className="mx-auto flex w-full max-w-[450px] flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-line pt-4 pb-3 text-muted">
       <span className="flex items-start gap-2"><Icon name="info" size={16} className="mt-0.5"/>عرض محلي. لا تستخدم بيانات دخول حقيقية.</span>
-      <bdi className="font-bold tracking-[.12em] text-[#c5baff]">IOMSTO</bdi>
+      <bdi className="font-bold tracking-[.12em] text-brand">IOMSTO</bdi>
     </footer>
     </div>
   </main>
@@ -625,19 +627,19 @@ export default function App(){
         if(e.shiftKey&&e.target===first){e.preventDefault();last.focus()}
         if(!e.shiftKey&&e.target===last){e.preventDefault();first.focus()}
       }
-    }} className={`${menu?'flex':'hidden lg:flex'} fixed inset-y-0 start-0 z-40 w-[min(85vw,240px)] flex-col border-e border-line bg-night text-ink lg:sticky lg:top-0 lg:h-dvh`}>
+    }} className={`${menu?'flex':'hidden lg:flex'} fixed inset-y-0 start-0 z-40 w-[min(85vw,240px)] flex-col border-e border-line bg-surface text-ink lg:sticky lg:top-0 lg:h-dvh`}>
       <div className="flex min-h-[72px] shrink-0 items-center justify-between border-b border-line px-4"><button ref={navStart} className="rounded-lg py-1 text-start" onClick={()=>go('/dashboard')}><Logo/></button><button className={`${secondary} px-0 lg:hidden`} aria-label="إغلاق التنقل" onClick={closeNav}><Icon name="close" size={17}/></button></div>
-      <nav aria-label="التنقل الرئيسي" className="min-h-0 grow space-y-5 overflow-y-auto overscroll-contain px-3 py-5">{nav.map(g=><section className="space-y-0.5" key={g.title}><h2 className="mb-1 px-3 font-medium text-muted">{g.title}</h2>{g.items.map(([url,label,icon])=>{const active=route===url||(url===`/${page}`&&!route.startsWith('/projects/tasks'))||(url==='/requests'&&page==='request')||(url==='/directory'&&page==='profile'&&route!==own)||(url==='/organization'&&page==='orgUnits')||(url==='/projects/tasks'&&route.startsWith('/projects/tasks/'));return <button aria-current={active?'page':undefined} key={url} className={`relative flex min-h-11 w-full items-center gap-2.5 rounded-xl px-3 text-start font-medium transition-colors focus-visible:-outline-offset-2 ${active?'bg-wash font-bold text-brand':'text-[#c8d0e6] hover:bg-raised'}`} onClick={()=>go(url)}>{active&&<span className="absolute inset-y-2.5 start-0 w-[3px] rounded-full bg-brand"/>}<Icon name={icon} size={18}/><span className="grow">{label}</span>{url==='/inbox'&&tasks.length>0&&<span className="rounded-full bg-[#352c60] px-2 text-xs">{tasks.length}</span>}</button>})}</section>)}</nav>
+      <nav aria-label="التنقل الرئيسي" className="min-h-0 grow space-y-5 overflow-y-auto overscroll-contain px-3 py-5">{nav.map(g=><section className="space-y-0.5" key={g.title}><h2 className="mb-1 px-3 font-medium text-muted">{g.title}</h2>{g.items.map(([url,label,icon])=>{const active=route===url||(url===`/${page}`&&!route.startsWith('/projects/tasks'))||(url==='/requests'&&page==='request')||(url==='/directory'&&page==='profile'&&route!==own)||(url==='/organization'&&page==='orgUnits')||(url==='/projects/tasks'&&route.startsWith('/projects/tasks/'));return <button aria-current={active?'page':undefined} key={url} className={`relative flex min-h-11 w-full items-center gap-2.5 rounded-xl px-3 text-start font-medium transition-colors focus-visible:-outline-offset-2 ${active?'bg-wash font-bold text-brand':'text-muted hover:bg-raised'}`} onClick={()=>go(url)}>{active&&<span className="absolute inset-y-2.5 start-0 w-[3px] rounded-full bg-brand"/>}<Icon name={icon} size={18}/><span className="grow">{label}</span>{url==='/inbox'&&tasks.length>0&&<span className="rounded-full bg-info-soft px-2 text-xs text-info">{tasks.length}</span>}</button>})}</section>)}</nav>
       <div className="shrink-0 border-t border-line p-3"><button className="flex min-h-11 w-full items-center gap-2.5 rounded-xl px-2 text-start hover:bg-raised" onClick={()=>go(own)}><Avatar name={actor.name}/><span><strong className="block">{actor.name}</strong><span className="text-muted">{roles[actor.role][0]}</span></span></button><button className="flex min-h-11 w-full items-center gap-2.5 rounded-xl px-2 text-start text-muted hover:bg-raised" onClick={signOut}><Icon name="logout" size={18}/>تسجيل الخروج / تبديل الدور</button></div>
     </aside>
-    <div className="min-w-0" inert={menu||undefined}><header className="sticky top-0 z-20 border-b border-line bg-night/95 backdrop-blur-xl"><div className="mx-auto flex min-h-[72px] max-w-[1560px] items-center justify-between gap-3 px-3 py-2 sm:px-7">
+    <div className="min-w-0" inert={menu||undefined}><header className="sticky top-0 z-20 border-b border-line bg-surface/95 backdrop-blur-xl"><div className="mx-auto flex min-h-[72px] max-w-[1560px] items-center justify-between gap-3 px-3 py-2 sm:px-7">
       <div className="flex min-w-0 items-center gap-2.5"><button ref={menuButton} className={`${secondary} px-0 lg:hidden`} aria-label="فتح التنقل" aria-expanded={menu} aria-controls="navigation" onClick={()=>setMenu(true)}><Icon name="menu" size={18}/></button><span className="hidden items-center gap-2 text-muted xl:inline-flex"><Icon name="grid" size={16}/>مساحة العمل<Icon name="chevron" size={14} className="rotate-180"/></span><span className="font-semibold wrap-anywhere">{pageLabel}</span></div>
       <form role="search" className="relative hidden w-full max-w-[320px] sm:block" onSubmit={e=>{e.preventDefault();if(destinations[0])go(destinations[0][0])}} onKeyDown={e=>{if(e.key==='Escape'){setDestination('');searchInput.current?.focus()}}}>
         <Icon name="search" size={17} className="pointer-events-none absolute start-3 top-3.5 text-muted"/><input ref={searchInput} type="search" value={destination} onChange={e=>setDestination(e.target.value)} className={`${field} border-line bg-raised ps-9`} aria-label="البحث عن صفحة" placeholder="ابحث عن صفحة في مساحة العمل…"/>
         {destination.trim()&&<div className={`${panel} absolute inset-x-0 top-full mt-2 p-1.5 shadow-raised`}>{destinations.length?destinations.map(([url,label,icon])=><button type="button" key={url} onClick={()=>go(url)} className="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 text-start hover:bg-wash"><Icon name={icon} size={16} className="text-brand"/>{label}</button>):<p role="status" className="p-3 text-muted">لا توجد صفحات مطابقة.</p>}</div>}
       </form>
       <div className="flex shrink-0 items-center gap-2"><button className={`${secondary} relative px-0`} aria-label={`الإشعارات: ${unread} غير مقروءة`} onClick={()=>go('/notifications')}><Icon name="bell" size={18}/>{unread>0&&<span className="absolute end-2 top-2 size-2 rounded-full bg-gold ring-2 ring-surface"/>}</button><button className="grid min-h-11 min-w-11 place-items-center rounded-xl hover:bg-raised" aria-label={`الملف الوظيفي: ${actor.name}`} onClick={()=>go(own)}><Avatar name={actor.name}/></button></div></div></header>
-      <main id="hr-main" ref={main} tabIndex={-1} className="mx-auto max-w-[1560px] space-y-5 px-3 pb-8 pt-5 sm:px-7 sm:pt-7">{render()}<p className="flex items-start gap-2 border-t border-line pt-4 text-muted"><Icon name="info" size={16} className="mt-0.5 text-mint"/><span>IOMSTO · البيانات معروضة من Backend. تُحدّث بعد نجاح طلب API.</span></p></main>
+      <main id="hr-main" ref={main} tabIndex={-1} className="mx-auto max-w-[1560px] space-y-5 px-3 pb-8 pt-5 sm:px-7 sm:pt-7">{render()}<p className="flex items-start gap-2 border-t border-line pt-4 text-muted"><Icon name="info" size={16} className="mt-0.5 text-success"/><span>IOMSTO · البيانات معروضة من Backend. تُحدّث بعد نجاح طلب API.</span></p></main>
     </div>
     {toast&&<div role="status" className="fixed bottom-4 end-4 z-50 flex max-w-[calc(100vw-2rem)] animate-[dialog-in_180ms_ease-out] items-center gap-3 rounded-xl border border-mint/25 bg-night px-4 py-3 text-white shadow-xl"><Icon name="checkcircle" size={20} className="text-mint"/>{toast}</div>}
     {operation&&<OperationDialog dialog={operation} close={()=>setOperation(undefined)}/>}

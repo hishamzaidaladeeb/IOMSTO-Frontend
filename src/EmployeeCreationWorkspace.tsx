@@ -185,7 +185,7 @@ export default function EmployeeCreationWorkspace({ actor, recordId, go, toast }
     })
     return <section className="space-y-4">
       <Heading title={`طلب إنشاء موظف #${request.id}`} desc={`${request.requestType} · ${request.departmentName} · ${request.employeeNumber}`} action={<button className={secondary} onClick={() => go('/employee-creation-requests')}>العودة للقائمة</button>}/>
-      {error && <p role="alert" className="rounded-xl border border-[#603346] bg-[#35202d] p-3 text-[#ffa8b6]">{error}</p>}
+      {error && <p role="alert" className="rounded-xl border border-danger/25 bg-danger-soft p-3 text-danger">{error}</p>}
       <div className={`${panel} grid gap-3 p-4 sm:grid-cols-3`}>
         <div><span className="text-muted">الحالة</span><p><Badge status={requestState(request.status)}/></p></div>
         <div><span className="text-muted">الخطوة الحالية</span><p className="font-semibold">{request.currentStepCode ?? '—'}</p></div>
@@ -227,8 +227,8 @@ export default function EmployeeCreationWorkspace({ actor, recordId, go, toast }
         {canEditRequest && !edit && <button disabled={saving} className={primary} onClick={() => void mutate(() => employeeCreationApi.submit(request.id), 'تم إرسال الطلب إلى Workflow.')}>إرسال للموافقة</button>}
         {canDecide && <button disabled={saving} className={primary} onClick={() => void mutate(() => employeeCreationApi.approve(request.id), 'تم تسجيل الموافقة.')}>اعتماد الخطوة</button>}
         {canDecide && canReview && <button disabled={saving || !reason.trim()} className={secondary} onClick={() => void mutate(() => employeeCreationApi.return(request.id, reason), 'تمت إعادة الطلب إلى مقدمه.')}>إرجاع مع السبب</button>}
-        {canDecide && canReject && <button disabled={saving || !reason.trim()} className={`${secondary} text-[#ffa8b6]`} onClick={() => void mutate(() => employeeCreationApi.reject(request.id, reason), 'تم رفض الطلب.')}>رفض مع السبب</button>}
-        {canCancel && <button disabled={saving} className={`${secondary} text-[#ffa8b6]`} onClick={() => void mutate(() => employeeCreationApi.cancel(request.id), 'تم إلغاء الطلب.')}>إلغاء الطلب</button>}
+        {canDecide && canReject && <button disabled={saving || !reason.trim()} className={`${secondary} text-danger`} onClick={() => void mutate(() => employeeCreationApi.reject(request.id, reason), 'تم رفض الطلب.')}>رفض مع السبب</button>}
+        {canCancel && <button disabled={saving} className={`${secondary} text-danger`} onClick={() => void mutate(() => employeeCreationApi.cancel(request.id), 'تم إلغاء الطلب.')}>إلغاء الطلب</button>}
         {canMakeFinal && <button disabled={saving} className={primary} onClick={() => void mutate(async () => (await employeeCreationApi.finalize(request.id)).request, 'اكتمل إنشاء الموظف.')}>إنشاء الموظف بعد الاعتماد</button>}
         {canReassignRequest && <button disabled={saving || !assignedToUserId.trim() || !reason.trim()} className={secondary} onClick={() => void mutate(() => employeeCreationApi.reassign(request.id, assignedToUserId.trim(), reason), 'تمت إعادة الإسناد.')}>إعادة إسناد الخطوة المنتظرة</button>}
       </div>
@@ -243,7 +243,7 @@ export default function EmployeeCreationWorkspace({ actor, recordId, go, toast }
 
   if (view === 'create' && canSubmit) return <section className="space-y-4">
     <Heading title="طلب إنشاء موظف" desc="إنشاء مسودة INTERNAL أو RECRUITMENT؛ يتحقق Backend من المرجع والصلاحية قبل الحفظ." action={<button className={secondary} onClick={() => setView('mine')}>العودة إلى الطلبات</button>}/>
-    {error && <p role="alert" className="rounded-xl border border-[#603346] bg-[#35202d] p-3 text-[#ffa8b6]">{error}</p>}
+    {error && <p role="alert" className="rounded-xl border border-danger/25 bg-danger-soft p-3 text-danger">{error}</p>}
     <form className={`${panel} grid gap-4 p-4 sm:grid-cols-2`} onSubmit={createRequest}>
       <Label name="نوع الطلب"><select className={field} value={kind} onChange={event => { setKind(event.target.value as 'INTERNAL' | 'RECRUITMENT'); setSelectedSourceId('') }}><option value="INTERNAL">داخلي (INTERNAL)</option>{['HrManager', 'SystemAdmin'].includes(actor.role) && <option value="RECRUITMENT">استقطاب (RECRUITMENT)</option>}</select></Label>
       <Label name={kind === 'INTERNAL' ? 'طلب احتياج داخلي معتمد' : 'طلب توظيف معتمد'}><select className={field} value={selectedSourceId} onChange={event => setSelectedSourceId(event.target.value)} required>
@@ -286,7 +286,7 @@ export default function EmployeeCreationWorkspace({ actor, recordId, go, toast }
       <button className={view === 'inbox' ? primary : secondary} aria-pressed={view === 'inbox'} onClick={() => setView('inbox')}>الطلبات المتاحة</button>
       <button className={view === 'mine' ? primary : secondary} aria-pressed={view === 'mine'} onClick={() => setView('mine')}>طلباتي</button>
     </div>
-    {error && <div role="alert" className="rounded-xl border border-[#603346] bg-[#35202d] p-3 text-[#ffa8b6]">{error}<button className={`${secondary} ms-2`} onClick={() => void refresh()}>إعادة المحاولة</button></div>}
+    {error && <div role="alert" className="rounded-xl border border-danger/25 bg-danger-soft p-3 text-danger">{error}<button className={`${secondary} ms-2`} onClick={() => void refresh()}>إعادة المحاولة</button></div>}
     {loading ? <p role="status" aria-busy="true"><BusyMark/> جارٍ تحميل الطلبات…</p>
       : items.length ? <Table headers={['الطلب','النوع','القسم','الحالة','الخطوة الحالية','تاريخ الإنشاء']} rows={listedRows}/>
       : <div className={`${panel} p-6 text-center text-muted`}>لا توجد طلبات متاحة في نطاق حسابك.</div>}
