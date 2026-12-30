@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import type { Account } from './services/identity'
-import { candidateApplicationsApi, hiringApi, recruitmentApi, requisitionsApi, vacanciesApi, type CandidateApplication, type CandidateInterview, type HiringRequestRecord, type JobOffer, type JobRequisitionResponse, type Vacancy } from './api/services'
+import { candidateApplicationsApi, candidateDocumentsApi, hiringApi, recruitmentApi, requisitionsApi, vacanciesApi, type CandidateDocument, type CandidateApplication, type CandidateApplicationStatus, type CandidateInterview, type HiringRequestRecord, type JobOffer, type JobRequisitionResponse, type Vacancy } from './api/services'
 import { apiErrorMessage } from './api/errors'
 import { Badge, BusyMark, Heading, Icon, field, panel, primary, secondary } from './hr-ui'
 import { Label, Table } from './hr-components'
@@ -20,6 +20,7 @@ const nextApplicationStatuses: Record<string, string[]> = {
 export default function RecruitmentWorkspace({ page, actor, toast }: Props) {
   const [requisitions, setRequisitions] = useState<JobRequisitionResponse[]>([])
   const [applications, setApplications] = useState<ApplicationRow[]>([])
+  const [documents, setDocuments] = useState<Record<number, CandidateDocument[]>>({})
   const [interviews, setInterviews] = useState<Array<{ interview: CandidateInterview; application: CandidateApplication }>>([])
   const [vacancies, setVacancies] = useState<Vacancy[]>([])
   const [hiringRequests, setHiringRequests] = useState<HiringRequestRecord[]>([])
@@ -93,6 +94,19 @@ export default function RecruitmentWorkspace({ page, actor, toast }: Props) {
     await perform(async () => candidateApplicationsApi.create(requisitionId, { fullName: value(form, 'fullName'), email: value(form, 'email') }), 'تم تسجيل طلب المرشح.')
     formElement.reset()
   }
+  async function loadDocuments(requisitionId: number, applicationId: number) {
+    try { const items = await candidateDocumentsApi.list(requisitionId, applicationId); setDocuments(previous => ({ ...previous, [applicationId]: items })) }
+    catch (reason) { setError(apiErrorMessage(reason)) }
+  }
+  async function uploadDocument(requisitionId: number, applicationId: number, file?: File) {
+    if (!file) return
+    if (file.size > 5 * 1024 * 1024) { setError('الحد الأقصى لحجم المستند 5 MB.'); return }
+    await perform(async () => { const item = await candidateDocumentsApi.upload(requisitionId, applicationId, file, 'CV'); setDocuments(previous => ({ ...previous, [applicationId]: [item, ...(previous[applicationId] ?? [])] })) }, 'تم رفع السيرة الذاتية إلى Backend.')
+  }
+  async function downloadDocument(requisitionId: number, applicationId: number, documentId: number) {
+    try { const blob = await candidateDocumentsApi.download(requisitionId, applicationId, documentId); const url = URL.createObjectURL(blob); const link = document.createElement('a'); link.href = url; link.download = documents[applicationId]?.find(item => item.documentId === documentId)?.fileName ?? 'candidate-document'; link.click(); URL.revokeObjectURL(url) }
+    catch (reason) { setError(apiErrorMessage(reason)) }
+  }
   async function scheduleInterview(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
@@ -138,12 +152,12 @@ export default function RecruitmentWorkspace({ page, actor, toast }: Props) {
     }
   }
   async function createHiringRequest() {
-    if (!createdOffer || createdOffer.status !== 'ACCEPTED') return
+    if (!createdOffer || createdOffer.status !== 'DRAFT') return
     await perform(async () => {
       const request = await hiringApi.create({ candidateApplicationId: createdOffer.candidateApplicationId, jobOfferId: createdOffer.id })
       setCreatedHiringRequest(request)
       setHiringRequests(previous => [request, ...previous.filter(item => item.id !== request.id)])
-    }, 'تم إنشاء طلب التعيين وبدء مساره.')
+    }, 'تم إنشاء طلب التعيين من عرض DRAFT.')
   }
   async function decideHiringRequest(item: HiringRequestRecord, decision: 'approve' | 'reject') {
     const pending = item.approvals.find(approval => approval.decision === 'PENDING')
@@ -157,8 +171,8 @@ export default function RecruitmentWorkspace({ page, actor, toast }: Props) {
   const allowed =
     page === 'jobs' ||
     (['HrManager', 'HrOfficer'].includes(actor.role) && hasRecruitmentPermission(actor) && page === 'candidates') ||
-    (['SystemAdmin', 'HrManager', 'HrOfficer'].includes(actor.role) && hasRecruitmentPermission(actor) && ['interviews', 'offers'].includes(page)) ||
-    (['SystemAdmin', 'HrManager'].includes(actor.role) && page === 'hiring-requests')
+    (['HrManager', 'HrOfficer'].includes(actor.role) && hasRecruitmentPermission(actor) && ['interviews', 'offers'].includes(page)) ||
+    (['HrManager', 'HrOfficer'].includes(actor.role) && page === 'hiring-requests')
   if (!allowed) return <div role="alert" className="rounded-xl border border-line p-4">هذه الشاشة غير متاحة لهذا الحساب. تُطبّق الصلاحية النهائية في Backend.</div>
   const titles: Record<string, [string, string]> = {
     jobs: ['الشواغر المنشورة', 'قائمة الشواغر المفتوحة المنشورة من Backend.'],
@@ -176,12 +190,12 @@ export default function RecruitmentWorkspace({ page, actor, toast }: Props) {
     dateLabel(application.appliedAt),
     <select key={`status-${application.id}`} className={field} defaultValue={application.status} aria-label={`تحديث حالة ${application.fullName}`} onChange={event => {
       const status = event.target.value
-      void perform(() => candidateApplicationsApi.changeStatus(requisition.id, application.id, status), 'تم تحديث حالة المرشح.')
+      void perform(() => candidateApplicationsApi.changeStatus(requisition.id, application.id, status as CandidateApplicationStatus), 'تم تحديث حالة المرشح.')
     }}>{[application.status, ...(nextApplicationStatuses[application.status] ?? [])].map(status => <option key={status}>{status}</option>)}</select>,
   ])
   return <section className="space-y-4">
     <Heading title={title[0]} desc={title[1]}/>
-    {error && <div role="alert" className="rounded-xl border border-[#603346] bg-[#35202d] p-3 text-[#ffa8b6]">{error}<button className={`${secondary} ms-2`} onClick={() => void load()}>إعادة المحاولة</button></div>}
+    {error && <div role="alert" className="rounded-xl border border-danger/25 bg-danger-soft p-3 text-danger">{error}<button className={`${secondary} ms-2`} onClick={() => void load()}>إعادة المحاولة</button></div>}
     {loading ? <p role="status" aria-busy="true"><BusyMark/> جارٍ تحميل البيانات…</p> : <>
       {page === 'jobs' && (vacancies.length ? <Table headers={['المسمى الوظيفي','القسم','الشواغر','نوع التوظيف','المباشرة','التفاصيل']} rows={vacancies.map(item => [item.jobTitle,item.departmentName,item.vacancyCount,item.employmentTypeName||'—',item.targetStartDate||'—',item.jobDescription||item.requiredQualifications||'—'])}/> : <div className={`${panel} p-6 text-center text-muted`}>لا توجد شواغر منشورة.</div>)}
       {page === 'candidates' && <>
@@ -191,7 +205,7 @@ export default function RecruitmentWorkspace({ page, actor, toast }: Props) {
           <Label name="البريد الإلكتروني"><input required name="email" type="email" maxLength={200} className={field}/></Label>
           <div className="sm:col-span-3"><button disabled={saving} className={primary}>{saving ? <BusyMark/> : <Icon name="plus" size={16}/>}إضافة طلب مرشح</button></div>
         </form>
-        {candidateRows.length ? <Table headers={['المرشح','الوظيفة','معرّف القسم','الحالة','تاريخ التقديم','تحديث الحالة']} rows={candidateRows}/> : <div className={`${panel} p-6 text-center text-muted`}>لا توجد طلبات مرشحين.</div>}
+        {candidateRows.length ? <Table headers={['المرشح','الوظيفة','معرّف القسم','الحالة','تاريخ التقديم','تحديث الحالة','السيرة الذاتية']} rows={applications.map(({application,requisition}, index) => [...candidateRows[index], <div key={`cv-${application.id}`} className="flex flex-col gap-1"><input type="file" accept=".pdf,.doc,.docx,.png,.jpg,.jpeg" aria-label={`رفع سيرة ${application.fullName}`} onChange={event => void uploadDocument(requisition.id,application.id,event.target.files?.[0])}/><button className={secondary} onClick={() => void loadDocuments(requisition.id,application.id)}>تحميل قائمة المستندات</button>{(documents[application.id] ?? []).map(doc => <button key={doc.documentId} className="text-brand underline" onClick={() => void downloadDocument(requisition.id,application.id,doc.documentId)}>{doc.fileName} · تنزيل</button>)}</div>])}/> : <div className={`${panel} p-6 text-center text-muted`}>لا توجد طلبات مرشحين.</div>}
       </>}
       {page === 'interviews' && <>
         <form className={`${panel} grid gap-3 p-4 sm:grid-cols-2`} onSubmit={scheduleInterview}>
@@ -221,12 +235,13 @@ export default function RecruitmentWorkspace({ page, actor, toast }: Props) {
           <div className="sm:col-span-2"><button disabled={saving || !offerApplicationId} className={primary}>{saving ? <BusyMark/> : <Icon name="plus" size={16}/>}إنشاء عرض وظيفي</button></div>
         </form>
         {createdOffer && <div className={`${panel} flex flex-wrap items-center justify-between gap-3 p-4`}><span>العرض #{createdOffer.id} · {createdOffer.offerNumber} · <Badge status={createdOffer.status}/></span><div className="flex flex-wrap gap-2">
-          {createdOffer.status === 'DRAFT' && <button className={secondary} disabled={saving} onClick={() => void perform(async () => setCreatedOffer(await recruitmentApi.sendOffer(createdOffer.id)), 'تم إرسال العرض.')}>إرسال العرض</button>}
+          {createdOffer.status === 'DRAFT' && !createdHiringRequest && <button className={secondary} disabled={saving} onClick={() => void createHiringRequest()}>إنشاء طلب اعتماد التعيين</button>}
+          {createdOffer.status === 'DRAFT' && createdHiringRequest?.status === 'APPROVED' && <button className={secondary} disabled={saving} onClick={() => void perform(async () => setCreatedOffer(await recruitmentApi.sendOffer(createdOffer.id)), 'تم إرسال العرض بعد اعتماد طلب التعيين.')}>إرسال العرض</button>}
           {createdOffer.status === 'SENT' && <><button className={secondary} disabled={saving} onClick={() => void perform(async () => setCreatedOffer(await recruitmentApi.respondToOffer(createdOffer.id,'ACCEPTED')), 'تم تسجيل قبول العرض.')}>تسجيل القبول</button><button className={secondary} disabled={saving} onClick={() => void perform(async () => setCreatedOffer(await recruitmentApi.respondToOffer(createdOffer.id,'DECLINED')), 'تم تسجيل رفض العرض.')}>تسجيل الرفض</button></>}
-          {createdOffer.status === 'ACCEPTED' && ['HrManager','SystemAdmin'].includes(actor.role) && <button className={primary} disabled={saving} onClick={() => void createHiringRequest()}>بدء طلب التعيين</button>}
+          {createdOffer.status === 'ACCEPTED' && <span className="text-muted">بعد قبول العرض، افتح شاشة طلبات إنشاء الموظفين لإنشاء مسودة RECRUITMENT.</span>}
         </div></div>}
         <p className="text-muted">لا يوفر Backend حاليًا Endpoint لقائمة العروض؛ هذه الواجهة تعرض فقط نتيجة العرض المنشأ في هذه الجلسة حتى توفير API قراءة.</p>
-        {createdHiringRequest && <p role="status" className="rounded-lg bg-[#153331] p-3 text-brand">طلب التعيين #{createdHiringRequest.id} · {createdHiringRequest.status}</p>}
+        {createdHiringRequest && <p role="status" className="rounded-lg bg-success-soft p-3 text-brand">طلب التعيين #{createdHiringRequest.id} · {createdHiringRequest.status} · يُستكمل اعتماده من صفحة طلبات التعيين.</p>}
       </>}
       {page === 'hiring-requests' && (hiringRequests.length ? <Table headers={['رقم الطلب','الحالة','طلب المرشح','العرض','الموافقة الحالية','الإجراء']} rows={hiringRequests.map(item => {
         const pending = item.approvals.find(approval => approval.decision === 'PENDING')

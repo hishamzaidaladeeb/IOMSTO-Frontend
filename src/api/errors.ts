@@ -11,5 +11,11 @@ export const apiErrorMessage = (error: unknown) => {
     if (error.status === 403) return 'لا تملك صلاحية تنفيذ هذا الإجراء.'
     return error.message
   }
-  return error instanceof Error ? error.message : 'تعذّر الاتصال بالخادم.'
+  if (error instanceof Error) {
+    if (/failed to fetch|networkerror|load failed/i.test(error.message)) {
+      return 'تعذّر الوصول إلى Backend. تحقق من اتصال الشبكة وعنوان API وإعدادات CORS في الخادم.'
+    }
+    return error.message
+  }
+  return 'تعذّر الاتصال بالخادم. حاول مرة أخرى.'
 }

@@ -75,10 +75,13 @@ Use IDs for relationships in requests, not display labels. Load departments, pos
 ## Hiring and recruitment workflow
 The backend contains distinct recruitment/hiring concepts, including `HiringRequest`, `HiringRequestApproval`, `HiringApprovalPolicyStep`, `JobRequisition`, candidates/applications, recruitment stages, interviews/evaluations, and job offers. Do not collapse them into one generic "job" record.
 
-The seeded `JobRequisition` workflow is explicitly:
-1. `DEPARTMENT_HEAD_REVIEW` – Department head review; approver rule is the department manager.
-2. `HR_REVIEW` – HR review; approver rule is the configured HR approver role.
-3. `EXECUTIVE_APPROVAL` – Executive approval; approver rule is the configured executive approver role and this is the final step.
+The canonical IT `JobRequisition` workflow in the current Backend handoff is explicitly:
+1. `DEPARTMENT_HEAD_REVIEW` – Department head review.
+2. `IT_MANAGER_REVIEW` – IT manager review.
+3. `FINANCE_MANAGER_REVIEW` – Finance manager review.
+4. `HR_MANAGER_APPROVAL` – HR manager approval.
+
+`ExecutiveApprover` is not an IT requisition stage. Opening a vacancy is a separate authorized `open` operation after final approval; it is not an automatic side effect.
 
 The workflow is configured/published through workflow definitions and versions. Runtime workflow instances, step instances, approver assignments/rules, decisions, and events drive the actual state. Therefore:
 - Do not hard-code a universal linear status list in the frontend.
@@ -162,4 +165,4 @@ Refactor this in stages:
 - `src/EOMS.Api/Controllers/HR/Employees/EmployeesController.cs`
 - `src/EOMS.Api/Controllers/HR/Employees/EmployeeManagementController.cs`
 
-Backend branch/revision inspected: `main` at commit `70d3550f14f0c2b1fca9db87f540be966c39113b`.
+Backend branch/revision inspected by the current handoff: `main` at commit `afefe7f` (see `IOMSTO_FRONTEND_INTEGRATION_HANDOFF.md` for the evidence date and contract catalog).

@@ -131,7 +131,7 @@ export default function DepartmentRoleAssignmentsWorkspace({ actor, toast }: Pro
         : <Label name="معرّف القسم"><input type="number" min="1" className={field} value={manualDepartmentId} onChange={event => setManualDepartmentId(event.target.value)} placeholder="معرّف القسم"/></Label>}
       <button disabled={loading || !resolvedDepartmentId} className={secondary} onClick={() => void load()}>{loading ? <BusyMark/> : <Icon name="search" size={16}/>}تحميل التعيينات</button>
     </div>
-    {error && <div role="alert" className="rounded-xl border border-[#603346] bg-[#35202d] p-3 text-[#ffa8b6]">{error}</div>}
+    {error && <div role="alert" className="rounded-xl border border-danger/25 bg-danger-soft p-3 text-danger">{error}</div>}
     {resolvedDepartmentId > 0 && <div className={`${panel} flex flex-wrap items-center justify-between gap-3 p-4`}>
       <p>التعيينات الفعالة حاليًا: <strong>{effective.length}</strong></p>
       <button className={primary} onClick={() => {setSelected(undefined);setFormMode('create')}}><Icon name="plus" size={16}/>إنشاء تعيين</button>
@@ -148,7 +148,7 @@ export default function DepartmentRoleAssignmentsWorkspace({ actor, toast }: Pro
           <button className={secondary} onClick={() => void showHistory(item)}>السجل</button>
           {item.assignmentKind && <button className={secondary} onClick={() => {setSelected(item);setFormMode('revise')}}>تعديل الفترة/الأولوية</button>}
           {item.isCurrentlyEffective && <button className={secondary} onClick={() => {setSelected(item);setFormMode('end')}}>إنهاء</button>}
-          {!['CANCELLED', 'ENDED'].includes(item.status.toUpperCase()) && <button className={`${secondary} text-[#ffa8b6]`} onClick={() => {setSelected(item);setFormMode('cancel')}}>إلغاء</button>}
+          {!['CANCELLED', 'ENDED'].includes(item.status.toUpperCase()) && <button className={`${secondary} text-danger`} onClick={() => {setSelected(item);setFormMode('cancel')}}>إلغاء</button>}
         </div>,
       ])}/>
       : resolvedDepartmentId > 0 ? <div className={`${panel} p-6 text-center text-muted`}>لا توجد تعيينات لهذا القسم.</div> : null}

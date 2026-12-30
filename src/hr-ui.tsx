@@ -38,15 +38,15 @@ export function Icon({name,size=20,className=''}:{name:string;size?:number;class
   return <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" className={`shrink-0 ${className}`}>{paths[name]||paths.file}</svg>
 }
 
-export const panel = 'min-w-0 rounded-[18px] border border-line bg-linear-to-br from-surface to-[#101422] shadow-surface'
-const buttonBase = 'inline-flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-[10px] px-4 text-center text-sm font-semibold transition-colors duration-150 disabled:cursor-not-allowed'
-export const primary = `${buttonBase} bg-primary text-white hover:bg-[#503ac0] focus-visible:outline-brand disabled:bg-[#25283a] disabled:text-[#aab4cb]`
-export const secondary = `${buttonBase} border border-line bg-surface text-ink hover:border-[#7060bd] hover:bg-wash focus-visible:outline-brand disabled:bg-canvas disabled:text-muted`
-export const field = 'min-h-11 w-full min-w-0 rounded-[10px] border border-control bg-surface px-3 text-sm text-ink transition-colors placeholder:text-muted hover:border-brand focus:border-brand focus-visible:outline-brand disabled:bg-canvas'
-export const tabStyle = `${buttonBase} text-muted hover:bg-canvas aria-current:bg-wash aria-current:text-brand aria-pressed:bg-wash aria-pressed:text-brand`
-export const hero = 'relative isolate overflow-hidden rounded-[22px] border border-white/10 bg-night bg-linear-to-br from-[#201a42] to-night text-white shadow-raised'
-export const iconTones = ['bg-wash text-brand','bg-[#362a1e] text-gold','bg-[#17322f] text-mint','bg-[#222c4c] text-[#a9c4ff]']
-export const statusColor = (status:string) => ['نشط','معتمد','حاضر','ساري','مقبول','تم التعيين','مكتمل','مصروف','اكتمل تسجيل اليوم','متاح ضمن النطاق'].includes(status)?'bg-[#12332d] text-[#89e9ba]':['مرفوض','غائب','منتهي','ملغى','موقوف'].includes(status)?'bg-[#382131] text-[#ffa8b6]':['قيد المراجعة','بانتظار الموافقة','متأخر','بانتظار الرد','معاد للتعديل','قيد المخالصة'].includes(status)?'bg-[#362a1e] text-[#f7d083]':status==='لم يسجّل بعد'?'bg-[#252c40] text-[#cad4ee]':'bg-[#222c4c] text-[#a9c4ff]'
+export const panel = 'min-w-0 rounded-panel border border-line bg-surface shadow-surface'
+const buttonBase = 'inline-flex min-h-control min-w-control items-center justify-center gap-2 rounded-control px-4 text-center text-sm font-semibold transition-colors duration-150 disabled:cursor-not-allowed'
+export const primary = `${buttonBase} bg-primary text-white hover:bg-primary-hover focus-visible:outline-brand disabled:bg-disabled disabled:text-muted`
+export const secondary = `${buttonBase} border border-line bg-surface text-ink hover:border-brand/40 hover:bg-raised focus-visible:outline-brand disabled:bg-canvas disabled:text-muted`
+export const field = 'min-h-control w-full min-w-0 rounded-control border border-control bg-surface px-3 text-sm text-ink transition-colors placeholder:text-muted hover:border-brand/70 focus:border-brand focus-visible:outline-brand disabled:bg-canvas'
+export const tabStyle = `${buttonBase} text-muted hover:bg-raised aria-current:bg-wash aria-current:text-brand aria-pressed:bg-wash aria-pressed:text-brand`
+export const hero = 'relative isolate overflow-hidden rounded-[22px] border border-white/15 bg-night bg-linear-to-br from-[#254c6c] to-night text-white shadow-raised'
+export const iconTones = ['bg-wash text-brand','bg-warning-soft text-warning','bg-success-soft text-success','bg-info-soft text-info']
+export const statusColor = (status:string) => ['نشط','معتمد','حاضر','ساري','مقبول','تم التعيين','مكتمل','مصروف','اكتمل تسجيل اليوم','متاح ضمن النطاق'].includes(status)?'bg-success-soft text-success':['مرفوض','غائب','منتهي','ملغى','موقوف'].includes(status)?'bg-danger-soft text-danger':['قيد المراجعة','بانتظار الموافقة','متأخر','بانتظار الرد','معاد للتعديل','قيد المخالصة'].includes(status)?'bg-warning-soft text-warning':status==='لم يسجّل بعد'?'bg-raised text-muted':'bg-info-soft text-info'
 export function Badge({status}:{status:string}) { return <span className={`inline-flex max-w-full items-center gap-1.5 rounded-full px-2.5 py-1 text-xs leading-snug font-semibold ${statusColor(status)}`}><span className="size-1.5 shrink-0 rounded-full bg-current"/>{status}</span> }
 export function Avatar({name,i=0,large=false}:{name:string;i?:number;large?:boolean}) {
   return <span aria-hidden="true" className={`grid shrink-0 place-items-center rounded-xl font-bold ${large?'size-14 text-xl':'size-9'} ${iconTones[i%4]}`}>{name.split(' ').slice(0,2).map(x=>x[0]).join(' ')}</span>
