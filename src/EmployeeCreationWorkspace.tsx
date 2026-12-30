@@ -229,7 +229,11 @@ export default function EmployeeCreationWorkspace({ actor, recordId, go, toast, 
         {canDecide && canReview && <button disabled={saving || !reason.trim()} className={secondary} onClick={() => void mutate(() => employeeCreationApi.return(request.id, reason), 'تمت إعادة الطلب إلى مقدمه.')}>إرجاع مع السبب</button>}
         {canDecide && canReject && <button disabled={saving || !reason.trim()} className={`${secondary} text-danger`} onClick={() => void mutate(() => employeeCreationApi.reject(request.id, reason), 'تم رفض الطلب.')}>رفض مع السبب</button>}
         {canCancel && <button disabled={saving} className={`${secondary} text-danger`} onClick={() => void mutate(() => employeeCreationApi.cancel(request.id), 'تم إلغاء الطلب.')}>إلغاء الطلب</button>}
+<<<<<<< HEAD
         {canMakeFinal && <button disabled={saving} className={primary} onClick={() => void mutate(async () => { const result = await employeeCreationApi.finalize(request.id); onEmployeeFinalized?.(); return result.request }, 'اكتمل إنشاء الموظف وأُعيد تحميل دليل الموظفين.')}>إنشاء الموظف بعد الاعتماد</button>}
+=======
+        {canMakeFinal && <button disabled={saving} className={primary} onClick={() => void mutate(async () => (await employeeCreationApi.finalize(request.id)).request, 'اكتمل إنشاء الموظف.')}>إنشاء الموظف بعد الاعتماد</button>}
+>>>>>>> 04681e9b7b6469c53d81bf0a8883b279aa214f82
         {canReassignRequest && <button disabled={saving || !assignedToUserId.trim() || !reason.trim()} className={secondary} onClick={() => void mutate(() => employeeCreationApi.reassign(request.id, assignedToUserId.trim(), reason), 'تمت إعادة الإسناد.')}>إعادة إسناد الخطوة المنتظرة</button>}
       </div>
       {(canDecide && (canReview || canReject) || canReassignRequest) && <div className={`${panel} grid gap-3 p-4 sm:grid-cols-2`}>
@@ -242,7 +246,11 @@ export default function EmployeeCreationWorkspace({ actor, recordId, go, toast, 
   }
 
   if (view === 'create' && canSubmit) return <section className="space-y-4">
+<<<<<<< HEAD
     <Heading title="طلب إنشاء موظف" desc="إنشاء مسودة RECRUITMENT عبر طلب توظيف معتمد. أُخفي المسار الداخلي حتى يتوفر دليل Backend صريح لحالة InternalFulfillmentPending." action={<button className={secondary} onClick={() => setView('mine')}>العودة إلى الطلبات</button>}/>
+=======
+    <Heading title="طلب إنشاء موظف" desc="إنشاء مسودة INTERNAL أو RECRUITMENT؛ يتحقق Backend من المرجع والصلاحية قبل الحفظ." action={<button className={secondary} onClick={() => setView('mine')}>العودة إلى الطلبات</button>}/>
+>>>>>>> 04681e9b7b6469c53d81bf0a8883b279aa214f82
     {error && <p role="alert" className="rounded-xl border border-danger/25 bg-danger-soft p-3 text-danger">{error}</p>}
     <form className={`${panel} grid gap-4 p-4 sm:grid-cols-2`} onSubmit={createRequest}>
       <Label name="نوع الطلب"><select className={field} value={kind} onChange={event => { setKind(event.target.value as 'INTERNAL' | 'RECRUITMENT'); setSelectedSourceId('') }}>{['HrManager', 'SystemAdmin'].includes(actor.role) && <option value="RECRUITMENT">استقطاب (RECRUITMENT)</option>}</select></Label>
