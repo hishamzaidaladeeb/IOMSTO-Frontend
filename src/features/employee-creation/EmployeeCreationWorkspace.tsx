@@ -248,7 +248,7 @@ export default function EmployeeCreationWorkspace({ actor, recordId, go, toast, 
     <Heading title="طلب إنشاء موظف" desc="إنشاء مسودة RECRUITMENT عبر طلب توظيف معتمد. أُخفي المسار الداخلي حتى يتوفر دليل Backend صريح لحالة InternalFulfillmentPending." action={<button className={secondary} onClick={() => setView('mine')}>العودة إلى الطلبات</button>}/>
     {error && <p role="alert" className="rounded-xl border border-danger/25 bg-danger-soft p-3 text-danger">{error}</p>}
     <form className={`${panel} grid gap-4 p-4 sm:grid-cols-2`} onSubmit={createRequest}>
-      <Label name="نوع الطلب"><select className={field} value={kind} onChange={event => { setKind(event.target.value as 'INTERNAL' | 'RECRUITMENT'); setSelectedSourceId('') }}>{['HrManager', 'SystemAdmin'].includes(actor.role) && <option value="RECRUITMENT">استقطاب (RECRUITMENT)</option>}</select></Label>
+      <Label name="نوع الطلب"><select className={field} value={kind} onChange={event => { setKind(event.target.value as 'INTERNAL' | 'RECRUITMENT'); setSelectedSourceId('') }}>{['HrManager', 'HrOfficer', 'SystemAdmin'].includes(actor.role) && <option value="RECRUITMENT">استقطاب (RECRUITMENT)</option>}</select></Label>
       <Label name={kind === 'INTERNAL' ? 'طلب احتياج داخلي معتمد' : 'طلب توظيف معتمد'}><select className={field} value={selectedSourceId} onChange={event => setSelectedSourceId(event.target.value)} required>
         <option value="">اختر الطلب المرجعي</option>
         {kind === 'INTERNAL'

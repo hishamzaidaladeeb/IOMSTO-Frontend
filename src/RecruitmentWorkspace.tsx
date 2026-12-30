@@ -241,11 +241,7 @@ export default function RecruitmentWorkspace({ page, actor, toast }: Props) {
           {createdOffer.status === 'ACCEPTED' && <span className="text-muted">بعد قبول العرض، افتح شاشة طلبات إنشاء الموظفين لإنشاء مسودة RECRUITMENT.</span>}
         </div></div>}
         <p className="text-muted">لا يوفر Backend حاليًا Endpoint لقائمة العروض؛ هذه الواجهة تعرض فقط نتيجة العرض المنشأ في هذه الجلسة حتى توفير API قراءة.</p>
-<<<<<<< HEAD
         {createdHiringRequest && <p role="status" className="rounded-lg bg-success-soft p-3 text-brand">طلب التعيين #{createdHiringRequest.id} · {createdHiringRequest.status} · يُستكمل اعتماده من صفحة طلبات التعيين.</p>}
-=======
-        {createdHiringRequest && <p role="status" className="rounded-lg bg-success-soft p-3 text-brand">طلب التعيين #{createdHiringRequest.id} · {createdHiringRequest.status}</p>}
->>>>>>> 04681e9b7b6469c53d81bf0a8883b279aa214f82
       </>}
       {page === 'hiring-requests' && (hiringRequests.length ? <Table headers={['رقم الطلب','الحالة','طلب المرشح','العرض','الموافقة الحالية','الإجراء']} rows={hiringRequests.map(item => {
         const pending = item.approvals.find(approval => approval.decision === 'PENDING')

@@ -25,7 +25,44 @@ import { notificationsApi } from '@/api/services/notifications.ts'
 import { hrDashboardApi } from '@/api/services/dashboards.ts'
 import type { JobRequisitionLookups, JobRequisitionResponse, JobRequisitionType } from '@/api/types/requisitions.ts'
 import { authTokenStore } from '@/api/authTokenStore.ts'
-import { apiErrorMessage } from '@/api/errors.ts'
+import { apiErrorMessage, ApiError } from '@/api/errors.ts'
+
+const ROLE_PRIORITY: Role[] = [
+  'SystemAdmin', 'HrManager', 'HrOfficer', 'ITManager', 'DepartmentHead',
+  'FinanceManager', 'ExecutiveApprover', 'GeneralManager', 'ProjectManager', 'TeamLead', 'Employee',
+]
+const JOB_REQUISITION_ACCESS_PERMISSIONS = [
+  'HR.RECRUITMENT.MANAGE',
+  'HR.HIRING.REVIEW',
+  'HR.HIRING.APPROVE',
+  'HR.HIRING.REJECT',
+  'HR.JOB_REQUISITION.DEPARTMENT.VIEW',
+  'HR.JOB_REQUISITION.DEPARTMENT.CREATE',
+  'HR.JOB_REQUISITION.DEPARTMENT.REVIEW',
+  'HR.JOB_REQUISITION.DEPARTMENT.APPROVE',
+  'HR.JOB_REQUISITION.DEPARTMENT.REJECT',
+]
+const JOB_REQUISITION_REVIEW_PERMISSIONS = [
+  'HR.HIRING.REVIEW',
+  'HR.HIRING.APPROVE',
+  'HR.HIRING.REJECT',
+  'HR.JOB_REQUISITION.DEPARTMENT.REVIEW',
+  'HR.JOB_REQUISITION.DEPARTMENT.APPROVE',
+  'HR.JOB_REQUISITION.DEPARTMENT.REJECT',
+]
+function collectPermissions(me: {
+  permissions?: string[]
+  accessScope?: {
+    departments?: Array<{ permissions?: string[] }>
+    projects?: Array<{ permissions?: string[] }>
+  }
+}): string[] {
+  return [...new Set([
+    ...(me.permissions ?? []),
+    ...(me.accessScope?.departments ?? []).flatMap(department => department.permissions ?? []),
+    ...(me.accessScope?.projects ?? []).flatMap(project => project.permissions ?? []),
+  ])]
+}
 
 const readPath = () => location.hash.slice(1) || '/login'
 const emptyHrRecords = (): Record<string, Entry[]> =>
@@ -47,7 +84,6 @@ routeNames['activation-status'] = 'متابعة تفعيل الحسابات'
 routeNames.decisions = 'سجل القرارات'
 const legacyGroups = [
   {title:'إدارة الموظفين',items:groups[1].items.slice(1)},
-  {title:'التوظيف والاستقطاب',items:[groups[4].items[0],...groups[2].items.slice(1)]},
   {title:'العمليات والتقارير',items:groups[3].items.filter(([key])=>key!=='attendance')},
   {title:'واجهات إضافية',items:groups[4].items.slice(1)},
 ]
@@ -128,26 +164,31 @@ function Auth({path,users,letters,signIn,reset,redeem,go,loginEmail,setLoginEmai
   const [password,setPassword]=useState('')
   const [reveal,setReveal]=useState(false)
   async function authenticate(userName:string,enteredPassword:string){
-    const login = await authApi.login({userName:userName.trim(),password:enteredPassword})
+    let login
+    try {
+      login = await authApi.login({userName:userName.trim(),password:enteredPassword})
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) {
+        throw Error('اسم المستخدم أو كلمة المرور غير صحيحة.')
+      }
+      throw error
+    }
     if(!login.accessToken) throw Error('لم يُرجع Backend رمز دخول صالحًا. تحقق من استجابة عقد تسجيل الدخول.')
     authTokenStore.set(login.accessToken)
     const me = await authApi.me()
-    const rolePriority: Role[] = [
-      'SystemAdmin','HrManager','HrOfficer','ExecutiveApprover','DepartmentHead',
-      'FinanceManager','ProjectManager','TeamLead','Employee',
-    ]
-    const role = rolePriority.find(candidate => me.roles.includes(candidate))
+    const role = ROLE_PRIORITY.find(candidate => me.roles.includes(candidate))
     if(!role) throw Error('تم تسجيل الدخول، لكن دور الحساب غير مدعوم في واجهة العرض.')
     signIn({
       id:me.userId,
       role,
+      roles:me.roles.filter((item): item is Role => item in roles),
       name:me.fullName?.trim()||me.username,
       email:me.username,
       employeeId:me.employeeId ? String(me.employeeId) : '',
       departmentId:me.accessScope?.departments?.[0]?.departmentId,
       departmentName:me.accessScope?.departments?.[0]?.departmentName,
       departmentScopes:me.accessScope?.departments?.map(department=>({departmentId:department.departmentId,departmentName:department.departmentName??String(department.departmentId)})),
-      permissions:me.permissions,
+      permissions:collectPermissions(me),
     })
   }
   const [kind,tokenFromPath]=path.split('/').slice(1)
@@ -324,11 +365,10 @@ export default function App(){
     if(sessionRestoreAttempted.current || actorId || !authTokenStore.get()) return
     sessionRestoreAttempted.current=true
     void authApi.me().then(me=>{
-      const rolePriority: Role[]=['SystemAdmin','HrManager','HrOfficer','ITManager','DepartmentHead','FinanceManager','ExecutiveApprover','GeneralManager','ProjectManager','TeamLead','Employee']
-      const role=rolePriority.find(candidate=>me.roles.includes(candidate))
+      const role=ROLE_PRIORITY.find(candidate=>me.roles.includes(candidate))
       if(!role) throw Error('تم تسجيل الدخول، لكن دور الحساب غير مدعوم في واجهة العرض.')
       const departmentScopes=me.accessScope?.departments?.map(department=>({departmentId:department.departmentId,departmentName:department.departmentName??String(department.departmentId)}))
-      const account:Account={id:me.userId,role,roles:me.roles.filter((item):item is Role=>item in roles),name:me.fullName?.trim()||me.username,email:me.username,employeeId:me.employeeId ? String(me.employeeId) : '',departmentId:departmentScopes?.[0]?.departmentId,departmentName:departmentScopes?.[0]?.departmentName,departmentScopes,permissions:me.permissions}
+      const account:Account={id:me.userId,role,roles:me.roles.filter((item):item is Role=>item in roles),name:me.fullName?.trim()||me.username,email:me.username,employeeId:me.employeeId ? String(me.employeeId) : '',departmentId:departmentScopes?.[0]?.departmentId,departmentName:departmentScopes?.[0]?.departmentName,departmentScopes,permissions:collectPermissions(me)}
       setUsers([account])
       setActorId(account.id)
       if(readPath()==='/login') go('/dashboard')
@@ -359,14 +399,15 @@ export default function App(){
     if(!actorId) return
     const account=users.find(user=>user.id===actorId)
     if(!account) return
-    const canAccessRequests=['DepartmentHead','HrManager','HrOfficer','ExecutiveApprover','ITManager'].includes(account.role)
-      || (account.permissions?.some(permission=>['HR.RECRUITMENT.MANAGE','HR.HIRING.REVIEW','HR.HIRING.APPROVE','HR.HIRING.REJECT'].includes(permission))??false)
+    const canAccessRequests=['DepartmentHead','HrManager','HrOfficer','ExecutiveApprover','ITManager','FinanceManager'].includes(account.role)
+      || (account.permissions?.some(permission=>JOB_REQUISITION_ACCESS_PERMISSIONS.includes(permission))??false)
     if(!canAccessRequests)return
     let active=true
     const load=async()=>{
       setRequestLoading(true)
       setRequestLoadError('')
-      const canReview=account.permissions?.some(permission=>['HR.HIRING.REVIEW','HR.HIRING.APPROVE','HR.HIRING.REJECT'].includes(permission))??false
+      const canReview=['DepartmentHead','HrManager','HrOfficer','ExecutiveApprover','ITManager','FinanceManager'].includes(account.role)
+        || (account.permissions?.some(permission=>JOB_REQUISITION_REVIEW_PERMISSIONS.includes(permission))??false)
       const [list,assigned]=await Promise.allSettled([
         requisitionsApi.list({pageSize:100}),
         canReview?requisitionsApi.pendingReview():Promise.resolve([] as JobRequisitionResponse[]),
@@ -485,8 +526,8 @@ export default function App(){
   if(auth||!actor)return <Auth key={auth?path:'/login'} path={auth?path:'/login'} users={users} letters={letters} loginEmail={loginEmail} setLoginEmail={setLoginEmail} message={message} go={go} reset={reset} redeem={redeem} signIn={a=>{setUsers([a]);setActorId(a.id);setMessage('');go('/dashboard')}}/>
 
   const hr=isHR(actor.role)
-  const canCreateRequest=!!actor.departmentId&&(actor.permissions?.includes('HR.RECRUITMENT.MANAGE')??false)
-  const workflow=hr||actor.role==='DepartmentHead'||actor.role==='ExecutiveApprover'||actor.role==='ITManager'||canCreateRequest||(actor.permissions?.some(permission=>['HR.HIRING.REVIEW','HR.HIRING.APPROVE','HR.HIRING.REJECT'].includes(permission))??false)
+  const canCreateRequest=!!actor.departmentId&&(actor.permissions?.some(permission=>['HR.JOB_REQUISITION.DEPARTMENT.CREATE','HR.RECRUITMENT.MANAGE'].includes(permission))??false)
+  const workflow=hr||['DepartmentHead','ExecutiveApprover','ITManager','FinanceManager'].includes(actor.role)||canCreateRequest||(actor.permissions?.some(permission=>JOB_REQUISITION_ACCESS_PERMISSIONS.includes(permission))??false)
   const manager=actor.role==='HrManager'
   const admin=actor.role==='SystemAdmin'
   const attendanceAccess=operationAccess(actor,'attendance',rules)
@@ -507,7 +548,7 @@ export default function App(){
   function persistAttendance(_entry:Entry){ throw Error('لم يتم توفير Endpoint حفظ الحضور من Backend بعد.') }
   function persistCorrection(_entry:Correction){ throw Error('لم يتم توفير Endpoint تصحيح الحضور من Backend بعد.') }
   function persistProject(_entry:Project){ throw Error('لم يتم توفير Endpoint حفظ المشاريع من Backend بعد.') }
-  const hrGroups=legacyGroups.filter(g=>manager||(hr&&g.title==='التوظيف والاستقطاب'))
+  const hrGroups=legacyGroups.filter(g=>manager)
   const showLegacy=hrGroups.some(g=>g.items.some(([key])=>key===page))||(manager&&page==='orgUnits')
   const own=`/profile/${actor.employeeId}`
   const visible=requestsActorId===actor.id?requests.filter(r=>canRead(actor,r)):[]
@@ -646,7 +687,7 @@ export default function App(){
         if(!e.shiftKey&&e.target===last){e.preventDefault();first.focus()}
       }
     }} className={`${menu?'flex':'hidden lg:flex'} fixed inset-y-0 start-0 z-40 w-[min(85vw,240px)] flex-col border-e border-line bg-surface text-ink lg:sticky lg:top-0 lg:h-dvh`}>
-      <div className="flex min-h-[72px] shrink-0 items-center justify-between border-b border-line px-4"><button ref={navStart} className="rounded-lg py-1 text-start" onClick={()=>go('/dashboard')}><Logo/></button><button className={`${secondary} px-0 lg:hidden`} aria-label="إغلاق التنقل" onClick={closeNav}><Icon name="close" size={17}/></button></div>
+      <div className="flex min-h-[72px] shrink-0 items-center justify-between gap-2 border-b border-line px-3"><button ref={navStart} className="min-w-0 truncate rounded-lg py-1 text-start" onClick={()=>go('/dashboard')}><Logo/></button><button className={`${secondary} shrink-0 px-0 lg:hidden`} aria-label="إغلاق التنقل" onClick={closeNav}><Icon name="close" size={17}/></button></div>
       <nav aria-label="التنقل الرئيسي" className="min-h-0 grow space-y-5 overflow-y-auto overscroll-contain px-3 py-5">{nav.map(g=><section className="space-y-0.5" key={g.title}><h2 className="mb-1 px-3 font-medium text-muted">{g.title}</h2>{g.items.map(([url,label,icon])=>{const active=route===url||(url===`/${page}`&&!route.startsWith('/projects/tasks'))||(url==='/requests'&&page==='request')||(url==='/directory'&&page==='profile'&&route!==own)||(url==='/organization'&&page==='orgUnits')||(url==='/projects/tasks'&&route.startsWith('/projects/tasks/'));return <button aria-current={active?'page':undefined} key={url} className={`relative flex min-h-11 w-full items-center gap-2.5 rounded-xl px-3 text-start font-medium transition-colors focus-visible:-outline-offset-2 ${active?'bg-wash font-bold text-brand':'text-muted hover:bg-raised'}`} onClick={()=>go(url)}>{active&&<span className="absolute inset-y-2.5 start-0 w-[3px] rounded-full bg-brand"/>}<Icon name={icon} size={18}/><span className="grow">{label}</span>{url==='/inbox'&&tasks.length>0&&<span className="rounded-full bg-info-soft px-2 text-xs text-info">{tasks.length}</span>}</button>})}</section>)}</nav>
       <div className="shrink-0 border-t border-line p-3"><button className="flex min-h-11 w-full items-center gap-2.5 rounded-xl px-2 text-start hover:bg-raised" onClick={()=>go(own)}><Avatar name={actor.name}/><span><strong className="block">{actor.name}</strong><span className="text-muted">{roles[actor.role][0]}</span></span></button><button className="flex min-h-11 w-full items-center gap-2.5 rounded-xl px-2 text-start text-muted hover:bg-raised" onClick={signOut}><Icon name="logout" size={18}/>تسجيل الخروج / تبديل الدور</button></div>
     </aside>
