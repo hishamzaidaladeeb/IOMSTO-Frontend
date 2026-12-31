@@ -90,7 +90,7 @@ const legacyGroups = [
 
 function Logo({inverse=false}:{inverse?:boolean}){return <span className="flex items-center gap-3"><span className="grid size-11 shrink-0 place-items-center rounded-xl border border-brand/20 bg-primary text-white shadow-surface"><Icon name="layers" size={23}/></span><span><strong dir="ltr" className="block text-left text-xl leading-none font-bold tracking-[.15em]">IOMSTO</strong><span className={`mt-1 block ${inverse?'text-[#c3d2df]':'text-muted'}`}>مساحة العمل المؤسسية</span></span></span>}
 function Empty({children}:{children:ReactNode}){return <div className={`${panel} grid min-h-40 justify-items-center gap-3 p-7 text-center text-muted`}><EmptyMark/>{children}</div>}
-function Data({items}:{items:[string,string][]}){return <dl className={`${panel} grid gap-3 p-4 sm:grid-cols-2 sm:p-5`}>{items.map(([label,value])=><div key={label} className="min-w-0 rounded-xl bg-canvas px-4 py-3"><dt className="text-muted">{label}</dt><dd className="mt-1 font-semibold wrap-anywhere"><bdi>{value||'—'}</bdi></dd></div>)}</dl>}
+function Data({items,highlightLabels}:{items:[string,string][];highlightLabels?:string[]}){return <dl className={`${panel} grid gap-3 p-4 sm:grid-cols-2 sm:p-5`}>{items.map(([label,value])=>{const highlighted=highlightLabels?.includes(label)??false;return <div key={label} className={`min-w-0 rounded-xl px-4 py-3 ${highlighted?'border border-gold/40 bg-warning-soft':'bg-canvas'}`}><dt className={highlighted?'text-gold':'text-muted'}>{label}{highlighted?' · بند مالي':''}</dt><dd className="mt-1 font-semibold wrap-anywhere"><bdi>{value||'—'}</bdi></dd></div>})}</dl>}
 function PasswordFields({change=false}:{change?:boolean}){return <>
   {change&&<Label name="كلمة المرور الحالية"><input required name="current" dir="ltr" type="password" autoComplete="current-password" className={field}/></Label>}
   <Label name="كلمة المرور الجديدة"><input required name="password" dir="ltr" type="password" minLength={8} autoComplete="new-password" className={field}/></Label>
@@ -264,10 +264,27 @@ function mapRequisition(item:JobRequisitionResponse,account:Account):HiringReque
     ON_HOLD:'معلق',
   }
   const history=(item.approvalHistory??[]).map(decision=>({
-    title:`${decision.stepName} · ${decision.decision}`,
+    title:`${stepNames[decision.stepCode?.toUpperCase()??'']??decision.stepName??decision.stepCode??'قرار'} · ${decisionLabels[decision.decision?.toUpperCase()??'']??decision.decision}`,
     date:decision.decidedAt?formatDay(decision.decidedAt.slice(0,10)):'',
     note:decision.comment??undefined,
   }))
+  // ترجمة رموز خطوات وقرارات مسار الاعتماد من Backend إلى العربية
+  const stepNames:Record<string,string>={
+    DEPARTMENT_HEAD_REVIEW:'مراجعة رئيس القسم',
+    IT_MANAGER_REVIEW:'مراجعة مدير تقنية المعلومات',
+    FINANCE_MANAGER_REVIEW:'مراجعة مدير المالية',
+    HR_MANAGER_APPROVAL:'اعتماد مدير الموارد البشرية',
+  }
+  const decisionLabels:Record<string,string>={
+    APPROVED:'تم الاعتماد',
+    REJECTED:'تم الرفض',
+    RETURNED:'أُعيد للتعديل',
+    REQUEST_CHANGES:'أُعيد للتعديل',
+    SUBMITTED:'تم الإرسال',
+    OPENED:'تم فتح الشاغر',
+    PENDING:'قيد الانتظار',
+  }
+  const employmentTypeNames:Record<number,string>={1:'دوام كامل',2:'عقد',3:'مؤقت'}
   return{
     entry:{
       id:String(item.id),
@@ -278,7 +295,18 @@ function mapRequisition(item:JobRequisitionResponse,account:Account):HiringReque
       status:statusLabels[status]??status??'غير محدد',
       detail:item.jobDescription??undefined,
       history,
-      values:{vacancyCount:String(item.vacancyCount)},
+      // حفظ حقول الطلب الكاملة من استجابة Backend لعرضها في صفحة القرار
+      values:{
+        vacancyCount:String(item.vacancyCount),
+        employmentType:item.employmentTypeId!=null?(employmentTypeNames[item.employmentTypeId]??`نوع توظيف ${item.employmentTypeId}`):'',
+        requiredQualifications:item.requiredQualifications??'',
+        targetStartDate:item.targetStartDate?formatDay(item.targetStartDate.slice(0,10)):'',
+        positionId:item.positionId!=null?String(item.positionId):'',
+        jobTitleId:item.jobTitleId!=null?String(item.jobTitleId):'',
+        employmentTypeId:item.employmentTypeId!=null?String(item.employmentTypeId):'',
+        evaluationTemplateId:item.recruitmentEvaluationTemplateId!=null?String(item.recruitmentEvaluationTemplateId):'',
+        targetStartDateRaw:item.targetStartDate?item.targetStartDate.slice(0,10):'',
+      },
     },
     stage,
     owner:isOwner?account.id:'',
@@ -289,21 +317,145 @@ function mapRequisition(item:JobRequisitionResponse,account:Account):HiringReque
     currentAssigneeUserIds:item.currentAssigneeUserIds??[],
     awaitingAssignment:item.awaitingAssignment,
     allowedActions,
+    departmentId:item.departmentId,
   }
 }
+function NewRequisitionModal({actor,editing,close,onSaved}:{actor:Account;editing?:HiringRequest;close:()=>void;onSaved:(saved:JobRequisitionResponse)=>void}){
+  const initial=editing?.entry.values??{}
+  const [departmentId,setDepartmentId]=useState<number>(editing?.departmentId??actor.departmentId??0)
+  const [lookups,setLookups]=useState<JobRequisitionLookups>()
+  const [requestType,setRequestType]=useState<string>(editing?.requestType??'')
+  const [title,setTitle]=useState(editing?.entry.name??'')
+  const [vacancyCount,setVacancyCount]=useState(editing?.entry.values?.vacancyCount??'1')
+  const [positionId,setPositionId]=useState(initial.positionId??'')
+  const [jobTitleId,setJobTitleId]=useState(initial.jobTitleId??'')
+  const [employmentTypeId,setEmploymentTypeId]=useState(initial.employmentTypeId??'')
+  const [evaluationTemplateId,setEvaluationTemplateId]=useState(initial.evaluationTemplateId??'')
+  const [targetStartDate,setTargetStartDate]=useState(initial.targetStartDateRaw??'')
+  const [qualifications,setQualifications]=useState(initial.requiredQualifications??'')
+  const [detail,setDetail]=useState(editing?.entry.detail??'')
+  const [loadError,setLoadError]=useState('')
+  // تحميل قوائم القسم المختار: الأقسام المعروضة هي أقسام صلاحية الإنشاء فقط من Backend،
+  // والمواقع والمسميات مقيدة بهذا القسم؛ تغيير القسم يعيد التحميل ويلغي الاختيارات المرتبطة به.
+  useEffect(()=>{
+    if(!departmentId)return
+    let active=true
+    setLoadError('')
+    requisitionsApi.lookups(departmentId).then(data=>{if(active)setLookups(data)}).catch(error=>{if(active)setLoadError(errorText(error))})
+    return()=>{active=false}
+  },[departmentId])
+  const departments=lookups?.departments??[]
+  const showDepartmentPicker=!editing&&departments.length>1
+  const positions=lookups?.positions??[]
+  const jobTitles=lookups?.jobTitles??[]
+  const isRecruitment=requestType==='RECRUITMENT'
+  function pickPosition(value:string){
+    setPositionId(value)
+    const position=positions.find(item=>String(item.positionId)===value)
+    if(position){
+      setJobTitleId(String(position.jobTitleId))
+      const titleItem=jobTitles.find(item=>item.jobTitleId===position.jobTitleId)
+      if(titleItem)setTitle(titleItem.titleName)
+    }
+  }
+  function pickJobTitle(value:string){
+    setJobTitleId(value)
+    const titleItem=jobTitles.find(item=>String(item.jobTitleId)===value)
+    if(titleItem)setTitle(titleItem.titleName)
+    if(value&&positionId){
+      const position=positions.find(item=>String(item.positionId)===positionId)
+      if(position&&String(position.jobTitleId)!==value)setPositionId('')
+    }
+  }
+  function pickDepartment(value:number){
+    setDepartmentId(value)
+    setPositionId('')
+    setJobTitleId('')
+  }
+  async function submit(){
+    if(!departmentId)throw Error('لا يوجد نطاق قسم مخصص لهذا الحساب.')
+    if(!isJobRequisitionType(requestType))throw Error('اختر نوع طلب الاحتياج.')
+    const count=Number(vacancyCount)
+    if(!Number.isInteger(count)||count<1)throw Error('أدخل عددًا صحيحًا موجبًا للشواغر.')
+    if(!title.trim())throw Error('أدخل المسمى الوظيفي المطلوب.')
+    if(!detail.trim())throw Error('أدخل مبررات الاحتياج.')
+    const pos=positionId?Number(positionId):undefined
+    const jt=jobTitleId?Number(jobTitleId):undefined
+    if((pos&&!jt)||(!pos&&jt))throw Error('اختر الوظيفة والمسمى معًا من القوائم أو اتركهما دون تحديد.')
+    if(isRecruitment&&!employmentTypeId)throw Error('اختر نوع التوظيف لطلبات الاستقطاب الخارجي.')
+    if(isRecruitment&&!qualifications.trim())throw Error('أدخل المؤهلات المطلوبة لطلبات الاستقطاب الخارجي.')
+    if(targetStartDate&&targetStartDate<isoDay())throw Error('تاريخ المباشرة المستهدف لا يمكن أن يكون في الماضي.')
+    const payload={requestType,jobTitle:title.trim(),vacancyCount:count,positionId:pos,jobTitleId:jt,employmentTypeId:employmentTypeId?Number(employmentTypeId):undefined,jobDescription:detail.trim(),requiredQualifications:qualifications.trim()||undefined,recruitmentEvaluationTemplateId:isRecruitment&&evaluationTemplateId?Number(evaluationTemplateId):undefined,targetStartDate:targetStartDate||undefined}
+    const saved=editing?await requisitionsApi.update(Number(editing.entry.id),payload):await requisitionsApi.create({departmentId,...payload})
+    onSaved(saved)
+  }
+  return <Modal title={editing?'تعديل مسودة طلب الاحتياج':'طلب احتياج وظيفي جديد'} close={close}>
+    <Form action={editing?'حفظ التعديلات':'حفظ المسودة'} submit={submit}>
+      {loadError&&<p role="alert" className={errorStyle}>{loadError}</p>}
+      {showDepartmentPicker&&<Label name="الإدارة"><select required autoFocus className={field} value={departmentId} onChange={e=>pickDepartment(Number(e.target.value))}>{departments.map(item=><option key={item.departmentId} value={item.departmentId}>{item.departmentName}</option>)}</select></Label>}
+      {!editing&&departments.length<=1&&<p className="text-sm text-muted">سيُنشأ الطلب ضمن إدارتك الحالية تلقائيًا. مقدم الطلب والقسم والحالة تُسجل تلقائيًا وتظهر في صفحة تفاصيل الطلب.</p>}
+      <Label name="نوع الطلب"><select required autoFocus={!showDepartmentPicker} name="requestType" value={requestType} onChange={e=>setRequestType(e.target.value)} className={field}><option value="" disabled>اختر نوع الطلب</option><option value="INTERNAL">داخلي — تلبية من داخل المنظمة</option><option value="RECRUITMENT">استقطاب خارجي — فتح شاغر</option></select></Label>
+      <Label name="المسمى الوظيفي المطلوب"><input required name="title" value={title} onChange={e=>setTitle(e.target.value)} className={field}/></Label>
+      <Label name="عدد الشواغر"><input required min="1" step="1" type="number" name="vacancyCount" value={vacancyCount} onChange={e=>setVacancyCount(e.target.value)} className={field}/></Label>
+      <Label name="الموقع الوظيفي"><select name="positionId" value={positionId} onChange={e=>pickPosition(e.target.value)} className={field}><option value="">غير محدد</option>{positions.map(item=><option key={item.positionId} value={item.positionId}>{item.positionName}</option>)}</select></Label>
+      <Label name="المسمى الوظيفي من الدليل"><select name="jobTitleId" value={jobTitleId} onChange={e=>pickJobTitle(e.target.value)} className={field}><option value="">غير محدد</option>{jobTitles.map(item=><option key={item.jobTitleId} value={item.jobTitleId}>{item.titleName}</option>)}</select></Label>
+      <Label name={isRecruitment?'نوع التوظيف *':'نوع التوظيف'}><select required={isRecruitment} name="employmentTypeId" value={employmentTypeId} onChange={e=>setEmploymentTypeId(e.target.value)} className={field}><option value="">غير محدد</option>{lookups?.employmentTypes.map(item=><option key={item.employmentTypeId} value={item.employmentTypeId}>{item.typeName}</option>)}</select></Label>
+      {isRecruitment&&<Label name="قالب تقييم المرشحين"><select name="evaluationTemplateId" value={evaluationTemplateId} onChange={e=>setEvaluationTemplateId(e.target.value)} className={field}><option value="">غير محدد</option>{lookups?.evaluationTemplates.map(item=><option key={item.recruitmentEvaluationTemplateId} value={item.recruitmentEvaluationTemplateId}>{item.templateName}</option>)}</select></Label>}
+      <Label name="تاريخ المباشرة المستهدف"><input type="date" min={isoDay()} name="targetStartDate" value={targetStartDate} onChange={e=>setTargetStartDate(e.target.value)} className={field}/></Label>
+      <Label name={isRecruitment?'المؤهلات المطلوبة *':'المؤهلات المطلوبة'}><textarea required={isRecruitment} name="qualifications" value={qualifications} onChange={e=>setQualifications(e.target.value)} className={`${field} py-2`}/></Label>
+      <Label name="مبررات الاحتياج"><textarea required name="detail" value={detail} onChange={e=>setDetail(e.target.value)} className={`${field} py-2`}/></Label>
+    </Form>
+  </Modal>
+}
 function RequestDetails({actor,request,onDecision,editDraft,go}:{actor:Account;request:HiringRequest;onDecision:(s:Stage,n:string,d?:string)=>void|Promise<void>;editDraft:()=>void;go:(p:string)=>void}){
-  const [choice,setChoice]=useState<Stage|null>(null)
+  const [choice,setChoice]=useState<'approve'|'returned'|'rejected'|null>(null)
   const {entry,stage,employeeId}=request
   const available=actions(actor,request)
-  const assignees=request.currentAssigneeUserIds??[]
   const canEditDraft=request.allowedActions?.includes('EDIT_DRAFT')??false
+  // ترجمة رموز خطوات مسار الاعتماد — نفس خريطة mapRequisition
+  const stepNames:Record<string,string>={
+    DEPARTMENT_HEAD_REVIEW:'مراجعة رئيس القسم',
+    IT_MANAGER_REVIEW:'مراجعة مدير تقنية المعلومات',
+    FINANCE_MANAGER_REVIEW:'مراجعة مدير المالية',
+    HR_MANAGER_APPROVAL:'اعتماد مدير الموارد البشرية',
+  }
+  const currentStepCode=request.currentStage?.toUpperCase()??''
+  const currentStepName=stepNames[currentStepCode]??request.currentStage??stepFor[stage]
+  const myTurn=available.includes('approve')
+  // تخصيص عرض مدير المالية: نفس النموذج الموحد، ببطاقة وإبراز مالي فقط
+  const isFinanceStep=currentStepCode==='FINANCE_MANAGER_REVIEW'
+  const isFinanceActor=actor.role==='FinanceManager'
+  const financeView=isFinanceStep&&isFinanceActor
+  const isCompleted=['APPROVED','OPEN','FILLED','INTERNAL_FULFILLMENT_PENDING'].includes(entry.status)||stage==='approved'
+  // لا يُرسم مخطط سير عملية في نموذج القرار: الحالة الحالية تُعرض نصيًا في بطاقة الحالة أعلاه،
+  // والتتبع الفعلي للخطوات يبقى في سجل الإجراءات والقرارات وحده.
   return <div className="space-y-5">
     <Heading title={entry.name} desc={`طلب احتياج وظيفي · ${entry.id}`} action={<button className={secondary} onClick={()=>go('/requests')}>العودة للطلبات</button>}/>
-    <div className={`${panel} grid gap-4 p-5 sm:grid-cols-3`}><div><p className="text-muted">الحالة</p><span className="mt-2 block"><Badge status={employeeId?'تم التعيين':entry.status}/></span></div><div><p className="text-muted">الخطوة الحالية</p><strong>{employeeId?'اكتمل إنشاء الملف الوظيفي':request.currentStage??stepFor[stage]}</strong></div><div><p className="text-muted">المسند إليه</p><strong>{request.awaitingAssignment?'بانتظار تعيين المسؤول':assignees.length?assignees.join('، '):'—'}</strong></div></div>
-    <Data items={ [['نوع الطلب',request.requestType==='INTERNAL'?'داخلي':request.requestType==='RECRUITMENT'?'استقطاب خارجي':'غير محدد'],['الإدارة',entry.dept],['مقدم الطلب',entry.person],['تاريخ الطلب',entry.date],['مبررات الاحتياج',entry.detail??'']] }/>
-    {(available.length>0||canEditDraft)&&<section className={`${panel} space-y-3 p-5`}><h2 className="text-lg font-bold">الإجراءات المتاحة</h2><div className="flex flex-wrap gap-2">{canEditDraft&&<button className={secondary} onClick={editDraft}>تعديل المسودة</button>}{available.map(s=><button key={s} className={s==='rejected'||s==='returned'?secondary:primary} onClick={()=>setChoice(s)}>{decisionNames[s]}</button>)}</div></section>}
+    {/* بطاقة الحالة الذكية: تجيب فورًا هل القرار عند هذا المستخدم أم عند غيره */}
+    {myTurn&&financeView&&<section className="rounded-2xl bg-warning p-5 text-white"><h2 className="text-lg font-bold">هذا الطلب بانتظار قرارك المالي الآن</h2><p className="mt-1 text-sm opacity-90">وصل الطلب إلى خطوة المالية بعد اعتماد الخطوات السابقة. قرارك هنا هو المراجعة المالية قبل الاعتماد النهائي من مدير الموارد البشرية — بعد اعتمادك ينتقل الطلب تلقائيًا إلى الخطوة التالية.</p></section>}
+    {myTurn&&!financeView&&<section className="rounded-2xl bg-primary p-5 text-white"><h2 className="text-lg font-bold">هذا الطلب بانتظار قرارك الآن</h2><p className="mt-1 text-sm opacity-90">أنت المسند إليه هذه الخطوة ({currentStepName}). بعد اعتمادك ينتقل الطلب تلقائيًا إلى الخطوة التالية في المسار دون أي إجراء إضافي منك.</p></section>}
+    {isCompleted&&!myTurn&&<section className="rounded-2xl bg-success-soft p-5 text-success"><h2 className="text-lg font-bold">اكتمل اعتماد هذا الطلب</h2><p className="mt-1 text-sm">تم اعتماد الطلب وفتح الشاغر. راجع سجل القرارات بالأسفل لتفاصيل كل خطوة.</p></section>}
+    {!myTurn&&!isCompleted&&currentStepName&&<section className="rounded-2xl bg-info-soft p-5 text-info"><h2 className="text-lg font-bold">الطلب الآن لدى: {currentStepName}</h2><p className="mt-1 text-sm">{request.awaitingAssignment?'بانتظار تعيين المسؤول عن هذه الخطوة من النظام.':'سيظهر نموذج القرار هنا فور وصول الطلب إلى خطوتك.'}</p></section>}
+    <div className={`${panel} grid gap-4 p-5 sm:grid-cols-3`}><div><p className="text-muted">الحالة</p><span className="mt-2 block"><Badge status={employeeId?'تم التعيين':entry.status}/></span></div><div><p className="text-muted">الخطوة الحالية</p><strong>{employeeId?'اكتمل إنشاء الملف الوظيفي':currentStepName}</strong></div><div><p className="text-muted">المسند إليه</p><strong>{request.awaitingAssignment?'بانتظار تعيين المسؤول':myTurn?'أنت':currentStepName}</strong></div></div>
+    {/* بيانات الطلب كاملة */}
+    <Data highlightLabels={financeView?['عدد الشواغر','نوع التوظيف']:undefined} items={ [['المسمى الوظيفي',entry.name],['عدد الشواغر',entry.values?.vacancyCount??''],['نوع الطلب',request.requestType==='INTERNAL'?'داخلي — تلبية من داخل المنظمة':request.requestType==='RECRUITMENT'?'استقطاب خارجي — فتح شاغر':'غير محدد'],['الإدارة',entry.dept],['مقدم الطلب',entry.person],['تاريخ الطلب',entry.date],['نوع التوظيف',entry.values?.employmentType??''],['تاريخ المباشرة المستهدف',entry.values?.targetStartDate??''],['المؤهلات المطلوبة',entry.values?.requiredQualifications??''],['مبررات الاحتياج',entry.detail??'']] }/>
+    {financeView&&<p className="rounded-xl border border-gold/40 bg-warning-soft p-4 text-sm text-warning">تنبيه للمالية: لا يوجد في نموذج الاحتياج الحالي حقل تكلفة أو راتب مقترح أو مركز تكلفة — المراجعة المالية هنا اعتمادٌ للاحتياج نفسه (عدد الشواغر ونوع التوظيف)، لا مراجعة ميزانية بندية.</p>}
+    {/* نموذج القرار: يظهر فقط لمن يملك إجراءً مصرحًا به من Backend */}
+    {myTurn&&<section className={`${panel} space-y-4 p-5`}><h2 className="text-lg font-bold">{financeView?'قرارك المالي':'قرارك'}</h2>
+      <div className="grid gap-3 sm:grid-cols-3" role="radiogroup" aria-label="اختر القرار">
+        <button type="button" role="radio" aria-checked={choice==='approve'} onClick={()=>setChoice('approve')} className={`rounded-xl border-2 p-4 text-start ${choice==='approve'?'border-success bg-success-soft':'border-line hover:border-control'}`}><strong className="block">✓ {financeView?'اعتماد مالي':'اعتماد'}</strong><span className="mt-1 block text-sm text-muted">{financeView?'ينتقل الطلب إلى مدير الموارد البشرية للاعتماد النهائي وفتح الشاغر.':'ينتقل الطلب مباشرة إلى الخطوة التالية في المسار.'}</span></button>
+        {available.includes('returned')&&<button type="button" role="radio" aria-checked={choice==='returned'} onClick={()=>setChoice('returned')} className={`rounded-xl border-2 p-4 text-start ${choice==='returned'?'border-warning bg-warning-soft':'border-line hover:border-control'}`}><strong className="block">↩ إعادة للتعديل</strong><span className="mt-1 block text-sm text-muted">{financeView?'يعود الطلب إلى مقدمه مسودةً مع تعليقك — يُستخدم عادةً لتصحيح العدد أو نوع التوظيف.':'يعود الطلب إلى مقدمه مسودةً مع تعليقك لتصحيحه وإعادة إرساله.'}</span></button>}
+        {available.includes('rejected')&&<button type="button" role="radio" aria-checked={choice==='rejected'} onClick={()=>setChoice('rejected')} className={`rounded-xl border-2 p-4 text-start ${choice==='rejected'?'border-danger bg-danger-soft':'border-line hover:border-control'}`}><strong className="block">✕ رفض</strong><span className="mt-1 block text-sm text-muted">{financeView?'يُغلق الطلب نهائيًا مع ذكر سبب الرفض المالي في السجل.':'يُغلق الطلب نهائيًا مع ذكر سبب الرفض في السجل.'}</span></button>}
+      </div>
+      {choice&&<Form action={financeView&&choice==='approve'?'تأكيد الاعتماد المالي':decisionNames[choice]} buttonClass={choice==='approve'?primary:secondary} submit={async d=>{await onDecision(choice,val(d,'note'));setChoice(null)}}>
+        {choice==='returned'&&<Label name="تعليق إعادة التعديل (مطلوب)"><textarea required autoFocus className={`${field} py-2`} name="note" placeholder={financeView?"اكتب ما يجب تعديله ماليًا قبل إعادة الإرسال — مثال: تقليل العدد إلى شاغر واحد...":"اكتب ما يجب على مقدم الطلب تعديله قبل إعادة الإرسال..."}/></Label>}
+        {choice==='rejected'&&<Label name={financeView?"سبب الرفض المالي (مطلوب)":"سبب الرفض (مطلوب)"}><textarea required autoFocus className={`${field} py-2`} name="note" placeholder={financeView?"اذكر سبب الرفض المالي لهذا الطلب...":"اذكر سبب رفض هذا الطلب..."}/></Label>}
+        {choice==='approve'&&<Label name="ملاحظة الاعتماد (اختياري)"><textarea className={`${field} py-2`} name="note" placeholder={financeView?"ملاحظة اختيارية على قرار الاعتماد المالي...":"ملاحظة اختيارية على قرار الاعتماد..."}/></Label>}
+      </Form>}
+    </section>}
+    {canEditDraft&&<section className={`${panel} p-5`}><button className={secondary} onClick={editDraft}>تعديل المسودة</button></section>}
+    {available.includes('submit')&&!myTurn&&<section className={`${panel} space-y-3 p-5`}><h2 className="text-lg font-bold">إرسال الطلب</h2><Form action={decisionNames['submit']} submit={async d=>{await onDecision('submit','',val(d,'detail'))}}><Label name="مبررات الاحتياج"><textarea required className={`${field} py-2`} name="detail" defaultValue={entry.detail}/></Label></Form></section>}
     <section className={`${panel} p-5`}><h2 className="mb-4 text-lg font-bold">سجل الإجراءات والقرارات</h2><Timeline events={entry.history??[]}/></section>
-    {choice&&available.includes(choice)&&<Modal title={decisionNames[choice]} close={()=>setChoice(null)}><Form action="تأكيد الإجراء" submit={async d=>{await onDecision(choice,val(d,'note'),choice==='submit'?val(d,'detail'):undefined);setChoice(null)}}>{choice==='submit'&&<Label name="مبررات الاحتياج بعد التعديل"><textarea required className={`${field} py-2`} name="detail" defaultValue={entry.detail}/></Label>}<Label name={choice==='returned'||choice==='rejected'?'سبب القرار (مطلوب)':'ملاحظات القرار'}><textarea autoFocus required={choice==='returned'||choice==='rejected'} className={`${field} py-2`} name="note"/></Label></Form></Modal>}
   </div>
 }
 
@@ -340,7 +492,6 @@ export default function App(){
   const [requestRefresh,setRequestRefresh]=useState(0),[requestLoadError,setRequestLoadError]=useState(''),[requestLoading,setRequestLoading]=useState(false)
   const [requestDetailLoading,setRequestDetailLoading]=useState(false)
   const [employees,setEmployees]=useState(emptyAppState.employees),[employeeRefresh,setEmployeeRefresh]=useState(0),[records,setRecords]=useState<Record<string,Entry[]>>(emptyHrRecords)
-  const [requisitionLookups,setRequisitionLookups]=useState<JobRequisitionLookups>()
   const [projects,setProjects]=useState(emptyAppState.projects),[rules,setRules]=useState(emptyRules)
   const [services,setServices]=useState(emptyAppState.services)
   const [corrections,setCorrections]=useState(emptyAppState.corrections)
@@ -503,14 +654,6 @@ export default function App(){
       }))
     })
   },[actorId,users])
-  useEffect(()=>{
-    if(dialog!=='new'||!actorId)return
-    const account=users.find(user=>user.id===actorId)
-    if(!account?.departmentId)return
-    let active=true
-    void requisitionsApi.lookups(account.departmentId).then(data=>{if(active)setRequisitionLookups(data)}).catch(error=>{if(active)setRequestLoadError(errorText(error))})
-    return()=>{active=false}
-  },[dialog,actorId,users])
   useEffect(()=>{if(menu)navStart.current?.focus()},[menu])
   useEffect(()=>{const sync=()=>setPath(readPath());window.addEventListener('hashchange',sync);return()=>window.removeEventListener('hashchange',sync)},[])
   useEffect(()=>{const [route,search]=path.split('?');const selected=new URLSearchParams(search).get('status')??'';setQuery('');setDept(directoryDepartment(route));setStatus(selected==='approved-pending'?'معتمد للتنفيذ':selected);setMenu(false);setDialog(null);setOperation(undefined);window.scrollTo(0,0);main.current?.focus({preventScroll:true})},[path,actorId])
@@ -702,27 +845,6 @@ export default function App(){
     </div>
     {toast&&<div role="status" className="fixed bottom-4 end-4 z-50 flex max-w-[calc(100vw-2rem)] animate-[dialog-in_180ms_ease-out] items-center gap-3 rounded-xl border border-mint/25 bg-night px-4 py-3 text-white shadow-xl"><Icon name="checkcircle" size={20} className="text-mint"/>{toast}</div>}
     {operation&&<OperationDialog dialog={operation} close={()=>setOperation(undefined)}/>}
-    {dialog==='new'&&canCreateRequest&&<Modal title={editingRequisitionId?'تعديل مسودة طلب الاحتياج':'طلب احتياج وظيفي جديد'} close={()=>{setDialog(null);setEditingRequisitionId(undefined)}}><Form action={editingRequisitionId?'حفظ التعديلات':'حفظ المسودة'} submit={async d=>{
-      if(!actor.departmentId) throw Error('لا يوجد نطاق قسم مخصص لهذا الحساب.')
-      const requestType=val(d,'requestType')
-      if(!isJobRequisitionType(requestType))throw Error('اختر نوع طلب الاحتياج.')
-      const vacancyCount=Number(val(d,'vacancyCount'))
-      if(!Number.isInteger(vacancyCount)||vacancyCount<1)throw Error('أدخل عددًا صحيحًا موجبًا للشواغر.')
-      const positionId=Number(val(d,'positionId'))||undefined
-      const jobTitleId=Number(val(d,'jobTitleId'))||undefined
-      if((positionId&&!jobTitleId)||(!positionId&&jobTitleId))throw Error('اختر الوظيفة والمسمى معًا من القوائم أو اتركهما دون تحديد.')
-      const payload={requestType,jobTitle:val(d,'title'),vacancyCount,positionId,jobTitleId,employmentTypeId:Number(val(d,'employmentTypeId'))||undefined,jobDescription:val(d,'detail'),requiredQualifications:val(d,'qualifications')||undefined,recruitmentEvaluationTemplateId:Number(val(d,'evaluationTemplateId'))||undefined,targetStartDate:val(d,'targetStartDate')||undefined}
-      const saved=editingRequisitionId
-        ? await requisitionsApi.update(editingRequisitionId,payload)
-        : await requisitionsApi.create({departmentId:actor.departmentId,...payload})
-      const mapped=mapRequisition(saved,actor)
-      setRequests(prev=>prev.some(item=>item.entry.id===String(saved.id))?prev.map(item=>item.entry.id===String(saved.id)?mapped:item):[mapped,...prev])
-      setRequestsActorId(actor.id)
-      setRequestLoadError('')
-      setDialog(null)
-      setEditingRequisitionId(undefined)
-      openRequest(String(saved.id))
-      setToast(editingRequisitionId?'تم حفظ تعديلات المسودة.':'تم حفظ المسودة. أرسلها للمراجعة من صفحة التفاصيل.')
-    }}><p className={`rounded-lg p-3 ${soft}`}>الإدارة: {actor.departmentName??`قسم ${actor.departmentId}`} · مقدم الطلب: {actor.name}</p><Label name="نوع الطلب"><select autoFocus required name="requestType" defaultValue={requests.find(item=>item.entry.id===String(editingRequisitionId))?.requestType??''} className={field}><option value="" disabled>اختر نوع الطلب</option><option value="INTERNAL">داخلي — تلبية من داخل المنظمة</option><option value="RECRUITMENT">استقطاب خارجي — فتح شاغر</option></select></Label><Label name="المسمى الوظيفي المطلوب"><input required name="title" defaultValue={requests.find(item=>item.entry.id===String(editingRequisitionId))?.entry.name??''} className={field}/></Label><Label name="عدد الشواغر"><input required min="1" step="1" type="number" name="vacancyCount" defaultValue={requests.find(item=>item.entry.id===String(editingRequisitionId))?.entry.values?.vacancyCount??1} className={field}/></Label><Label name="المسمى الوظيفي من الدليل"><select name="jobTitleId" className={field} defaultValue=""><option value="">غير محدد</option>{requisitionLookups?.jobTitles.map(item=><option key={item.jobTitleId} value={item.jobTitleId}>{item.titleName}</option>)}</select></Label><Label name="الموقع الوظيفي"><select name="positionId" className={field} defaultValue=""><option value="">غير محدد</option>{requisitionLookups?.positions.map(item=><option key={item.positionId} value={item.positionId}>{item.positionName}</option>)}</select></Label><Label name="نوع التوظيف"><select name="employmentTypeId" className={field}><option value="">غير محدد</option>{requisitionLookups?.employmentTypes.map(item=><option key={item.employmentTypeId} value={item.employmentTypeId}>{item.typeName}</option>)}</select></Label><Label name="قالب تقييم المرشحين"><select name="evaluationTemplateId" className={field}><option value="">غير محدد</option>{requisitionLookups?.evaluationTemplates.map(item=><option key={item.recruitmentEvaluationTemplateId} value={item.recruitmentEvaluationTemplateId}>{item.templateName}</option>)}</select></Label><Label name="تاريخ المباشرة المستهدف"><input type="date" name="targetStartDate" className={field}/></Label><Label name="المؤهلات المطلوبة"><textarea name="qualifications" className={`${field} py-2`}/></Label><Label name="مبررات الاحتياج"><textarea required name="detail" defaultValue={requests.find(item=>item.entry.id===String(editingRequisitionId))?.entry.detail??''} className={`${field} py-2`}/></Label></Form></Modal>}
+    {dialog==='new'&&canCreateRequest&&<NewRequisitionModal actor={actor} editing={editingRequisitionId?requests.find(item=>item.entry.id===String(editingRequisitionId)):undefined} close={()=>{setDialog(null);setEditingRequisitionId(undefined)}} onSaved={saved=>{const wasEditing=editingRequisitionId;const mapped=mapRequisition(saved,actor);setRequests(prev=>prev.some(item=>item.entry.id===String(saved.id))?prev.map(item=>item.entry.id===String(saved.id)?mapped:item):[mapped,...prev]);setRequestsActorId(actor.id);setRequestLoadError('');setDialog(null);setEditingRequisitionId(undefined);openRequest(String(saved.id));setToast(wasEditing?'تم حفظ تعديلات المسودة.':'تم حفظ المسودة. أرسلها للمراجعة من صفحة التفاصيل.')}}/>}
   </div>
 }

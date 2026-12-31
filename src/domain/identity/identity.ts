@@ -29,6 +29,7 @@ export type HiringRequest = {
   currentAssigneeUserIds?: string[]
   awaitingAssignment?: boolean
   allowedActions?: string[]
+  departmentId?: number
 }
 export type Letter = { id: string; kind: 'activate' | 'reset'; accountId: string; email: string; expires: number; used?: boolean }
 export type Notice = { id: string; target: string; text: string; path: string; date: string; read?: boolean; serverId?: number }

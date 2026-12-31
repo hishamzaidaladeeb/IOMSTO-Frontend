@@ -9,14 +9,10 @@ type RequestOptions = Omit<RequestInit, 'body'> & {
 }
 
 function apiUrl(path: string): string {
-  const normalizedPath = path.startsWith('/') ? path : `/${path}`
-
-  // Empty base URL uses the same-origin Vite proxy.
   if (!appConfig.apiBaseUrl) {
-    return normalizedPath
+    throw new ApiError(0, 'عنوان Backend API غير مضبوط. أنشئ ملف .env من .env.example وحدد VITE_API_BASE_URL.')
   }
-
-  return `${appConfig.apiBaseUrl}${normalizedPath}`
+  return `${appConfig.apiBaseUrl}${path.startsWith('/') ? path : `/${path}`}`
 }
 
 function parseBody(raw: string): unknown {
