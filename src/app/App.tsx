@@ -18,6 +18,7 @@ import { canAct, canConsult, canPay, nextStep, reviewHistory, reviewUnit, units,
 import OperationsSettings from '@/features/operations/OperationsSettings.tsx'
 import { attendanceScope, attendanceStatus, correctionScope, emptyRules, operationAccess, projectTasks, readsProject, type Correction, type Project } from '@/domain/operations/operations.ts'
 import { History, OperationDialog, type Dialog } from '@/shared/components/operations-ui.tsx'
+import EmployeePortal from '@/features/employee-portal/EmployeePortal.tsx'
 import { emptyAppState } from '@/app/state/appState.ts'
 import { authApi } from '@/api/services/auth.ts'
 import { employeesApi } from '@/api/services/employees.ts'
@@ -833,6 +834,8 @@ export default function App(){
   function redeem(_l:Letter,_password:string){ throw Error('لم يتم توفير Endpoint تفعيل أو تحديث كلمة المرور من Backend بعد.') }
   if(page==='careers')return <PublicCareersPortal go={go}/>
   if(auth||!actor)return <Auth key={auth?path:'/login'} path={auth?path:'/login'} users={users} letters={letters} loginEmail={loginEmail} setLoginEmail={setLoginEmail} message={message} go={go} reset={reset} redeem={redeem} signIn={a=>{setUsers([a]);setActorId(a.id);setMessage('');go('/dashboard')}}/>
+  const employeePortal = actor.role==='Employee' ? <EmployeePortal actor={actor} path={path} go={go} signOut={signOut} toast={setToast}/> : null
+  if(employeePortal) return employeePortal
 
   const hr=isHR(actor.role)
   const canCreateRequest=!!actor.departmentId&&(actor.permissions?.some(permission=>['HR.JOB_REQUISITION.DEPARTMENT.CREATE','HR.RECRUITMENT.MANAGE'].includes(permission))??false)
