@@ -7,7 +7,7 @@ export { notificationsApi } from '@/api/services/notifications.ts'
 export { hrDashboardApi } from '@/api/services/dashboards.ts'
 export { hiringApi } from '@/api/services/hiring.ts'
 export { candidateApplicationsApi, candidateDocumentsApi } from '@/api/services/candidates.ts'
-export { recruitmentApi, vacanciesApi } from '@/api/services/recruitment.ts'
+export { careersApi, recruitmentApi, vacanciesApi } from '@/api/services/recruitment.ts'
 export { attendanceApi } from '@/api/services/attendance.ts'
 
 export type * from '@/api/types/auth.ts'

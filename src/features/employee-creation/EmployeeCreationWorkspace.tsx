@@ -67,9 +67,13 @@ export default function EmployeeCreationWorkspace({ actor, recordId, go, toast, 
 
   useEffect(() => {
     if (!canSubmit || !['SystemAdmin', 'HrManager', 'HrOfficer'].includes(actor.role)) return
-    void Promise.allSettled([employeeHiringApi.requisitions(), hiringApi.list()]).then(([internal, hiring]) => {
+    void Promise.allSettled([employeeHiringApi.internalFulfillmentRequisitions(), hiringApi.list()]).then(([internal, hiring]) => {
+      const failures: string[] = []
       if (internal.status === 'fulfilled') setInternalOptions(internal.value)
+      else failures.push(apiErrorMessage(internal.reason))
       if (hiring.status === 'fulfilled') setHiringOptions(hiring.value)
+      else failures.push(apiErrorMessage(hiring.reason))
+      if (failures.length) setError(failures.join(' '))
     })
   }, [actor.id, actor.role, canSubmit])
 
@@ -245,10 +249,10 @@ export default function EmployeeCreationWorkspace({ actor, recordId, go, toast, 
   }
 
   if (view === 'create' && canSubmit) return <section className="space-y-4">
-    <Heading title="طلب إنشاء موظف" desc="إنشاء مسودة RECRUITMENT عبر طلب توظيف معتمد. أُخفي المسار الداخلي حتى يتوفر دليل Backend صريح لحالة InternalFulfillmentPending." action={<button className={secondary} onClick={() => setView('mine')}>العودة إلى الطلبات</button>}/>
+    <Heading title="طلب إنشاء موظف" desc="إنشاء مسودة مرتبطة بطلب توظيف معتمد أو بطلب احتياج داخلي في مرحلة التنفيذ." action={<button className={secondary} onClick={() => setView('mine')}>العودة إلى الطلبات</button>}/>
     {error && <p role="alert" className="rounded-xl border border-danger/25 bg-danger-soft p-3 text-danger">{error}</p>}
-    <form className={`${panel} grid gap-4 p-4 sm:grid-cols-2`} onSubmit={createRequest}>
-      <Label name="نوع الطلب"><select className={field} value={kind} onChange={event => { setKind(event.target.value as 'INTERNAL' | 'RECRUITMENT'); setSelectedSourceId('') }}>{['HrManager', 'HrOfficer', 'SystemAdmin'].includes(actor.role) && <option value="RECRUITMENT">استقطاب (RECRUITMENT)</option>}</select></Label>
+    <form key={`${kind}-${selectedSourceId}`} className={`${panel} grid gap-4 p-4 sm:grid-cols-2`} onSubmit={createRequest}>
+      <Label name="نوع الطلب"><select className={field} value={kind} onChange={event => { setKind(event.target.value as 'INTERNAL' | 'RECRUITMENT'); setSelectedSourceId('') }}>{['HrManager', 'HrOfficer', 'SystemAdmin'].includes(actor.role) && <><option value="RECRUITMENT">استقطاب (RECRUITMENT)</option><option value="INTERNAL">تنفيذ احتياج داخلي</option></>}</select></Label>
       <Label name={kind === 'INTERNAL' ? 'طلب احتياج داخلي معتمد' : 'طلب توظيف معتمد'}><select className={field} value={selectedSourceId} onChange={event => setSelectedSourceId(event.target.value)} required>
         <option value="">اختر الطلب المرجعي</option>
         {kind === 'INTERNAL'
@@ -271,6 +275,7 @@ export default function EmployeeCreationWorkspace({ actor, recordId, go, toast, 
       <Label name="نوع التوظيف"><input name="employmentTypeCode" maxLength={50} defaultValue={kind === 'INTERNAL' ? selectedInternal?.employmentTypeCode ?? '' : ''} className={field}/></Label>
       {kind === 'INTERNAL' && <Label name="نمط العمل"><input name="workPatternCode" required maxLength={50} defaultValue={selectedInternal?.workPatternCode ?? 'STANDARD_FULL_TIME'} className={field}/></Label>}
       {kind === 'INTERNAL' && <Label name="رقم الموظف المشرف"><input name="supervisorEmployeeId" type="number" min="1" className={field}/></Label>}
+      {kind === 'INTERNAL' && <p className="text-sm text-muted sm:col-span-2">هذا المسار ينشئ طلبًا لموظف جديد مرتبطًا بشاغر داخلي ويمر عبر Workflow. لا يستخدم لنقل موظف قائم أو ترقيته أو تكليفه.</p>}
       <div className="sm:col-span-2"><button disabled={saving || !selectedSourceId} className={primary}>{saving ? <BusyMark/> : <Icon name="plus" size={16}/>} إنشاء مسودة</button></div>
     </form>
   </section>

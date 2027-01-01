@@ -13,6 +13,17 @@ export type JobRequisitionResponse = {
   recruitmentEvaluationTemplateId?: number | null
   requestType?: JobRequisitionType | null
   targetStartDate?: string | null
+  priority?: string | null
+  needReason?: string | null
+  justification?: string | null
+  requiredQualification?: string | null
+  minimumExperienceYears?: number | null
+  requiredSkills?: string | null
+  responsibilities?: string | null
+  internalCoverageReason?: string | null
+  workNature?: string | null
+  workPattern?: string | null
+  requiredCertificates?: string | null
   requestedByEmployeeId?: number | null
   createdAt: string
   openedAt?: string | null

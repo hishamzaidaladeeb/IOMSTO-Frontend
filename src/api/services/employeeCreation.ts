@@ -22,4 +22,6 @@ export const employeeCreationApi = {
 }
 export const employeeHiringApi = {
   requisitions: () => httpClient<InternalHiringRequisition[]>('/api/employees/hiring-requisitions'),
+  internalFulfillmentRequisitions: () =>
+    httpClient<InternalHiringRequisition[]>('/api/employees/hiring-requisitions/internal-fulfillment'),
 }

@@ -4,6 +4,7 @@ import HrWorkspace from '@/features/hr/HrWorkspace.tsx'
 import EmployeeCreationWorkspace from '@/features/employee-creation/EmployeeCreationWorkspace.tsx'
 import DepartmentRoleAssignmentsWorkspace from '@/features/iam/DepartmentRoleAssignmentsWorkspace.tsx'
 import RecruitmentWorkspace from '@/features/recruitment/RecruitmentWorkspace.tsx'
+import PublicCareersPortal from '@/features/careers/PublicCareersPortal.tsx'
 import { Avatar, Badge, BusyMark, EmptyMark, Heading, Icon, field, panel, primary, secondary, tabStyle } from '@/shared/components/hr-ui.tsx'
 import { Filters, Label, Modal, Table, Timeline } from '@/shared/components/hr-components.tsx'
 import { dateAt, formatDay, isoDay, type Employee, type Entry } from '@/domain/hr/types.ts'
@@ -227,6 +228,7 @@ function Auth({path,users,letters,signIn,reset,redeem,go,loginEmail,setLoginEmai
             </div>
           </div>
         </Form>
+        <button className={secondary} onClick={()=>go('/careers')}>استعراض الشواغر والتقديم كمرشح</button>
         <p className="text-muted">لا تتوفر حسابات محلية. استخدم حسابًا صادرًا من Backend.</p>
       </>}
       {(link||forgot)&&<button className={secondary} onClick={()=>go('/login')}>العودة لتسجيل الدخول</button>}
@@ -243,6 +245,38 @@ function RequestList({rows,open}:{rows:HiringRequest[];open:(id:string)=>void}){
   return <Table headers={['الاحتياج الوظيفي','النوع','الإدارة','مقدم الطلب','الحالة','الإجراء']} sortValues={rows.map(r=>[r.entry.name,r.requestType??'',r.entry.dept,r.entry.person,r.entry.status])} rows={rows.map(({entry,requestType})=>[<span><strong className="block">{entry.name}</strong><bdi className="text-muted">{entry.id}</bdi></span>,requestType==='INTERNAL'?'داخلي':requestType==='RECRUITMENT'?'استقطاب خارجي':'غير محدد',entry.dept,entry.person,<Badge status={entry.status}/>,<button className={secondary} onClick={()=>open(entry.id)}>عرض التفاصيل</button>])}/>
 }
 const stepFor:Record<Stage,string> = {submit:'قيد المراجعة',approve:'بانتظار الاعتماد',returned:'معاد للتعديل',approved:'معتمد للتنفيذ',rejected:'مغلق بعد الرفض'}
+const stepNames:Record<string,string>={
+  DEPARTMENT_HEAD_REVIEW:'مراجعة رئيس القسم',
+  IT_MANAGER_REVIEW:'مراجعة مدير تقنية المعلومات',
+  FINANCE_MANAGER_REVIEW:'مراجعة مدير المالية',
+  HR_MANAGER_APPROVAL:'اعتماد مدير الموارد البشرية',
+}
+const stepAliases:Record<string,string>={HR_MANAGER_FINAL_APPROVAL:'HR_MANAGER_APPROVAL'}
+const decisionLabels:Record<string,string>={
+  APPROVE:'تم الاعتماد',
+  APPROVED:'تم الاعتماد',
+  REJECT:'تم الرفض',
+  REJECTED:'تم الرفض',
+  RETURNED:'أُعيد للتعديل',
+  REQUEST_CHANGES:'أُعيد للتعديل',
+  SUBMITTED:'تم الإرسال',
+  OPENED:'تم فتح الشاغر',
+  PENDING:'قيد الانتظار',
+}
+const financeReviewFields=[
+  {key:'budgetAvailability',label:'توفر الميزانية',options:['متاحة','غير متاحة','تحتاج تحقق']},
+  {key:'appropriationSufficiency',label:'كفاية المخصصات',options:['كافية','غير كافية','تحتاج تحقق']},
+  {key:'requestedQuantityFit',label:'ملاءمة العدد المطلوب',options:['ملائم','غير ملائم','يحتاج تعديل']},
+  {key:'financialPlanAlignment',label:'التوافق مع الخطة المالية',options:['متوافق','غير متوافق','يحتاج تحقق']},
+] as const
+type FinanceReviewFieldKey=typeof financeReviewFields[number]['key']
+const hrReviewFields=[
+  {key:'organizationalFit',label:'توافق الوظيفة مع الهيكل والمسميات المعتمدة',options:['متوافق','غير متوافق','يحتاج مراجعة']},
+  {key:'descriptionQualifications',label:'صحة الوصف الوظيفي والمؤهلات',options:['مكتملة وصحيحة','تحتاج تعديل','غير متوافقة']},
+  {key:'requestedQuantityFit',label:'ملاءمة العدد المطلوب',options:['ملائم','غير ملائم','يحتاج تعديل']},
+  {key:'workforcePlanFit',label:'التوافق مع خطة القوى العاملة',options:['متوافق','غير متوافق','يحتاج مراجعة']},
+] as const
+type HrReviewFieldKey=typeof hrReviewFields[number]['key']
 function mapRequisition(item:JobRequisitionResponse,account:Account):HiringRequest{
   const status=item.requisitionStatus?.toUpperCase()
   const allowedActions=item.allowedActions??[]
@@ -268,22 +302,6 @@ function mapRequisition(item:JobRequisitionResponse,account:Account):HiringReque
     date:decision.decidedAt?formatDay(decision.decidedAt.slice(0,10)):'',
     note:decision.comment??undefined,
   }))
-  // ترجمة رموز خطوات وقرارات مسار الاعتماد من Backend إلى العربية
-  const stepNames:Record<string,string>={
-    DEPARTMENT_HEAD_REVIEW:'مراجعة رئيس القسم',
-    IT_MANAGER_REVIEW:'مراجعة مدير تقنية المعلومات',
-    FINANCE_MANAGER_REVIEW:'مراجعة مدير المالية',
-    HR_MANAGER_APPROVAL:'اعتماد مدير الموارد البشرية',
-  }
-  const decisionLabels:Record<string,string>={
-    APPROVED:'تم الاعتماد',
-    REJECTED:'تم الرفض',
-    RETURNED:'أُعيد للتعديل',
-    REQUEST_CHANGES:'أُعيد للتعديل',
-    SUBMITTED:'تم الإرسال',
-    OPENED:'تم فتح الشاغر',
-    PENDING:'قيد الانتظار',
-  }
   const employmentTypeNames:Record<number,string>={1:'دوام كامل',2:'عقد',3:'مؤقت'}
   return{
     entry:{
@@ -306,6 +324,17 @@ function mapRequisition(item:JobRequisitionResponse,account:Account):HiringReque
         employmentTypeId:item.employmentTypeId!=null?String(item.employmentTypeId):'',
         evaluationTemplateId:item.recruitmentEvaluationTemplateId!=null?String(item.recruitmentEvaluationTemplateId):'',
         targetStartDateRaw:item.targetStartDate?item.targetStartDate.slice(0,10):'',
+        priority:item.priority??'',
+        needReason:item.needReason??'',
+        justification:item.justification??'',
+        requiredQualification:item.requiredQualification??item.requiredQualifications??'',
+        minimumExperienceYears:item.minimumExperienceYears!=null?String(item.minimumExperienceYears):'',
+        requiredSkills:item.requiredSkills??'',
+        responsibilities:item.responsibilities??'',
+        internalCoverageReason:item.internalCoverageReason??'',
+        workNature:item.workNature??'',
+        workPattern:item.workPattern??'',
+        requiredCertificates:item.requiredCertificates??'',
       },
     },
     stage,
@@ -332,8 +361,20 @@ function NewRequisitionModal({actor,editing,close,onSaved}:{actor:Account;editin
   const [employmentTypeId,setEmploymentTypeId]=useState(initial.employmentTypeId??'')
   const [evaluationTemplateId,setEvaluationTemplateId]=useState(initial.evaluationTemplateId??'')
   const [targetStartDate,setTargetStartDate]=useState(initial.targetStartDateRaw??'')
-  const [qualifications,setQualifications]=useState(initial.requiredQualifications??'')
-  const [detail,setDetail]=useState(editing?.entry.detail??'')
+  const [qualifications,setQualifications]=useState(initial.requiredQualification??initial.requiredQualifications??'')
+  const [detail,setDetail]=useState(initial.justification??editing?.entry.detail??'')
+  const [step,setStep]=useState(0)
+  const [priority,setPriority]=useState(initial.priority??'MEDIUM')
+  const [needReason,setNeedReason]=useState(initial.needReason??'')
+  const [justification,setJustification]=useState(initial.justification??editing?.entry.detail??'')
+  const [requiredQualification,setRequiredQualification]=useState(initial.requiredQualification??initial.requiredQualifications??'')
+  const [minimumExperienceYears,setMinimumExperienceYears]=useState(initial.minimumExperienceYears??'')
+  const [requiredSkills,setRequiredSkills]=useState(initial.requiredSkills??'')
+  const [responsibilities,setResponsibilities]=useState(initial.responsibilities??'')
+  const [internalCoverageReason,setInternalCoverageReason]=useState(initial.internalCoverageReason??'')
+  const [workNature,setWorkNature]=useState(initial.workNature??'')
+  const [workPattern,setWorkPattern]=useState(initial.workPattern??'')
+  const [requiredCertificates,setRequiredCertificates]=useState(initial.requiredCertificates??'')
   const [loadError,setLoadError]=useState('')
   // تحميل قوائم القسم المختار: الأقسام المعروضة هي أقسام صلاحية الإنشاء فقط من Backend،
   // والمواقع والمسميات مقيدة بهذا القسم؛ تغيير القسم يعيد التحميل ويلغي الاختيارات المرتبطة به.
@@ -378,54 +419,152 @@ function NewRequisitionModal({actor,editing,close,onSaved}:{actor:Account;editin
     const count=Number(vacancyCount)
     if(!Number.isInteger(count)||count<1)throw Error('أدخل عددًا صحيحًا موجبًا للشواغر.')
     if(!title.trim())throw Error('أدخل المسمى الوظيفي المطلوب.')
-    if(!detail.trim())throw Error('أدخل مبررات الاحتياج.')
+    if(!priority)throw Error('اختر أولوية الاحتياج.')
+    if(!needReason)throw Error('اختر سبب الاحتياج.')
+    if(!justification.trim())throw Error('أدخل مبررات الاحتياج.')
+    if(!requiredQualification.trim())throw Error('أدخل المؤهل المطلوب.')
+    if(!requiredSkills.trim())throw Error('أدخل المهارات المطلوبة.')
+    if(!responsibilities.trim())throw Error('أدخل المهام والمسؤوليات.')
+    if(isRecruitment&&!employmentTypeId)throw Error('اختر نوع التوظيف لطلبات الاستقطاب الخارجي.')
+    if(isRecruitment&&!workNature)throw Error('اختر طبيعة الدوام للطلب الخارجي.')
+    if(isRecruitment&&!workPattern)throw Error('اختر نمط العمل للطلب الخارجي.')
+    if(requestType==='INTERNAL'&&!internalCoverageReason)throw Error('اختر نوع التغطية الداخلية.')
+    if(!targetStartDate)throw Error('حدد موعد الحاجة للطلب.')
     const pos=positionId?Number(positionId):undefined
     const jt=jobTitleId?Number(jobTitleId):undefined
     if((pos&&!jt)||(!pos&&jt))throw Error('اختر الوظيفة والمسمى معًا من القوائم أو اتركهما دون تحديد.')
-    if(isRecruitment&&!employmentTypeId)throw Error('اختر نوع التوظيف لطلبات الاستقطاب الخارجي.')
-    if(isRecruitment&&!qualifications.trim())throw Error('أدخل المؤهلات المطلوبة لطلبات الاستقطاب الخارجي.')
     if(targetStartDate&&targetStartDate<isoDay())throw Error('تاريخ المباشرة المستهدف لا يمكن أن يكون في الماضي.')
-    const payload={requestType,jobTitle:title.trim(),vacancyCount:count,positionId:pos,jobTitleId:jt,employmentTypeId:employmentTypeId?Number(employmentTypeId):undefined,jobDescription:detail.trim(),requiredQualifications:qualifications.trim()||undefined,recruitmentEvaluationTemplateId:isRecruitment&&evaluationTemplateId?Number(evaluationTemplateId):undefined,targetStartDate:targetStartDate||undefined}
+    if(minimumExperienceYears&&(!Number.isInteger(Number(minimumExperienceYears))||Number(minimumExperienceYears)<0||Number(minimumExperienceYears)>50))throw Error('أدخل سنوات خبرة صحيحة بين 0 و50.')
+    const payload={
+      requestType,
+      jobTitle:title.trim(),
+      vacancyCount:count,
+      positionId:pos,
+      jobTitleId:jt,
+      employmentTypeId:employmentTypeId?Number(employmentTypeId):undefined,
+      jobDescription:justification.trim(),
+      requiredQualifications:requiredQualification.trim(),
+      recruitmentEvaluationTemplateId:isRecruitment&&evaluationTemplateId?Number(evaluationTemplateId):undefined,
+      targetStartDate:targetStartDate||undefined,
+      priority,
+      needReason,
+      justification:justification.trim(),
+      requiredQualification:requiredQualification.trim(),
+      minimumExperienceYears:minimumExperienceYears?Number(minimumExperienceYears):undefined,
+      requiredSkills:requiredSkills.trim(),
+      responsibilities:responsibilities.trim(),
+      internalCoverageReason:requestType==='INTERNAL'?internalCoverageReason:undefined,
+      workNature:isRecruitment?workNature:undefined,
+      workPattern:isRecruitment?workPattern:undefined,
+      requiredCertificates:isRecruitment&&requiredCertificates.trim()?requiredCertificates.trim():undefined,
+    }
     const saved=editing?await requisitionsApi.update(Number(editing.entry.id),payload):await requisitionsApi.create({departmentId,...payload})
     onSaved(saved)
   }
   return <Modal title={editing?'تعديل مسودة طلب الاحتياج':'طلب احتياج وظيفي جديد'} close={close}>
     <Form action={editing?'حفظ التعديلات':'حفظ المسودة'} submit={submit}>
       {loadError&&<p role="alert" className={errorStyle}>{loadError}</p>}
-      {showDepartmentPicker&&<Label name="الإدارة"><select required autoFocus className={field} value={departmentId} onChange={e=>pickDepartment(Number(e.target.value))}>{departments.map(item=><option key={item.departmentId} value={item.departmentId}>{item.departmentName}</option>)}</select></Label>}
-      {!editing&&departments.length<=1&&<p className="text-sm text-muted">سيُنشأ الطلب ضمن إدارتك الحالية تلقائيًا. مقدم الطلب والقسم والحالة تُسجل تلقائيًا وتظهر في صفحة تفاصيل الطلب.</p>}
-      <Label name="نوع الطلب"><select required autoFocus={!showDepartmentPicker} name="requestType" value={requestType} onChange={e=>setRequestType(e.target.value)} className={field}><option value="" disabled>اختر نوع الطلب</option><option value="INTERNAL">داخلي — تلبية من داخل المنظمة</option><option value="RECRUITMENT">استقطاب خارجي — فتح شاغر</option></select></Label>
-      <Label name="المسمى الوظيفي المطلوب"><input required name="title" value={title} onChange={e=>setTitle(e.target.value)} className={field}/></Label>
-      <Label name="عدد الشواغر"><input required min="1" step="1" type="number" name="vacancyCount" value={vacancyCount} onChange={e=>setVacancyCount(e.target.value)} className={field}/></Label>
-      <Label name="الموقع الوظيفي"><select name="positionId" value={positionId} onChange={e=>pickPosition(e.target.value)} className={field}><option value="">غير محدد</option>{positions.map(item=><option key={item.positionId} value={item.positionId}>{item.positionName}</option>)}</select></Label>
-      <Label name="المسمى الوظيفي من الدليل"><select name="jobTitleId" value={jobTitleId} onChange={e=>pickJobTitle(e.target.value)} className={field}><option value="">غير محدد</option>{jobTitles.map(item=><option key={item.jobTitleId} value={item.jobTitleId}>{item.titleName}</option>)}</select></Label>
-      <Label name={isRecruitment?'نوع التوظيف *':'نوع التوظيف'}><select required={isRecruitment} name="employmentTypeId" value={employmentTypeId} onChange={e=>setEmploymentTypeId(e.target.value)} className={field}><option value="">غير محدد</option>{lookups?.employmentTypes.map(item=><option key={item.employmentTypeId} value={item.employmentTypeId}>{item.typeName}</option>)}</select></Label>
-      {isRecruitment&&<Label name="قالب تقييم المرشحين"><select name="evaluationTemplateId" value={evaluationTemplateId} onChange={e=>setEvaluationTemplateId(e.target.value)} className={field}><option value="">غير محدد</option>{lookups?.evaluationTemplates.map(item=><option key={item.recruitmentEvaluationTemplateId} value={item.recruitmentEvaluationTemplateId}>{item.templateName}</option>)}</select></Label>}
-      <Label name="تاريخ المباشرة المستهدف"><input type="date" min={isoDay()} name="targetStartDate" value={targetStartDate} onChange={e=>setTargetStartDate(e.target.value)} className={field}/></Label>
-      <Label name={isRecruitment?'المؤهلات المطلوبة *':'المؤهلات المطلوبة'}><textarea required={isRecruitment} name="qualifications" value={qualifications} onChange={e=>setQualifications(e.target.value)} className={`${field} py-2`}/></Label>
-      <Label name="مبررات الاحتياج"><textarea required name="detail" value={detail} onChange={e=>setDetail(e.target.value)} className={`${field} py-2`}/></Label>
+      <ol className="grid grid-cols-3 gap-2" aria-label="خطوات النموذج">
+        {['البيانات التنظيمية','تفاصيل الاحتياج','المواصفات والتغطية'].map((label,index)=><li key={label}><button type="button" onClick={()=>setStep(index)} aria-current={step===index?'step':undefined} className={`min-h-11 w-full rounded-xl border px-2 text-sm font-semibold ${step===index?'border-brand bg-wash text-brand':'border-line text-muted'}`}>{index+1}. {label}</button></li>)}
+      </ol>
+      {step===0&&<div className="grid gap-4 sm:grid-cols-2">
+        {showDepartmentPicker&&<Label name="الإدارة"><select required className={field} value={departmentId} onChange={e=>pickDepartment(Number(e.target.value))}>{departments.map(item=><option key={item.departmentId} value={item.departmentId}>{item.departmentName}</option>)}</select></Label>}
+        {!editing&&departments.length<=1&&<div className="sm:col-span-2"><p className="rounded-xl bg-wash p-3 text-sm text-muted">الإدارة والقسم محددان تلقائيًا من صلاحياتك. لن يتم قبول قسم خارج نطاقك من الخادم.</p></div>}
+        <Label name="نوع الطلب *"><select required name="requestType" value={requestType} onChange={e=>setRequestType(e.target.value)} className={field}><option value="" disabled>اختر نوع الطلب</option><option value="INTERNAL">داخلي — تغطية داخلية</option><option value="RECRUITMENT">استقطاب خارجي — فتح شاغر</option></select></Label>
+        <Label name="المسمى الوظيفي المطلوب *"><input required name="title" value={title} onChange={e=>setTitle(e.target.value)} className={field}/></Label>
+        <Label name="عدد الشواغر *"><input required min="1" step="1" type="number" value={vacancyCount} onChange={e=>setVacancyCount(e.target.value)} className={field}/></Label>
+        <Label name="الأولوية *"><select required value={priority} onChange={e=>setPriority(e.target.value)} className={field}><option value="LOW">منخفضة</option><option value="MEDIUM">متوسطة</option><option value="HIGH">عالية</option><option value="URGENT">عاجلة</option></select></Label>
+        <Label name="الموقع الوظيفي"><select value={positionId} onChange={e=>pickPosition(e.target.value)} className={field}><option value="">غير محدد</option>{positions.map(item=><option key={item.positionId} value={item.positionId}>{item.positionName}</option>)}</select></Label>
+        <Label name="المسمى الوظيفي من الدليل"><select value={jobTitleId} onChange={e=>pickJobTitle(e.target.value)} className={field}><option value="">غير محدد</option>{jobTitles.map(item=><option key={item.jobTitleId} value={item.jobTitleId}>{item.titleName}</option>)}</select></Label>
+      </div>}
+      {step===1&&<div className="grid gap-4 sm:grid-cols-2">
+        <Label name="سبب الاحتياج *"><select required value={needReason} onChange={e=>setNeedReason(e.target.value)} className={field}><option value="" disabled>اختر سبب الاحتياج</option><option value="NEW_POSITION">وظيفة جديدة</option><option value="REPLACEMENT">استبدال مغادر</option><option value="EXPANSION">توسع الفريق</option><option value="TEMPORARY_PROJECT">مشروع مؤقت</option><option value="INTERNAL_COVERAGE">تغطية داخلية</option><option value="OTHER">سبب آخر</option></select></Label>
+        <Label name="موعد الحاجة *"><input required type="date" min={isoDay()} value={targetStartDate} onChange={e=>setTargetStartDate(e.target.value)} className={field}/></Label>
+        <div className="sm:col-span-2"><Label name="مبررات الاحتياج *"><textarea required value={justification} onChange={e=>setJustification(e.target.value)} className={`${field} min-h-28 py-2`} placeholder="اشرح أثر عدم تغطية الاحتياج وأسباب تحديد العدد والموعد."/></Label></div>
+      </div>}
+      {step===2&&<div className="grid gap-4 sm:grid-cols-2">
+        <Label name="المؤهل المطلوب *"><input required value={requiredQualification} onChange={e=>setRequiredQualification(e.target.value)} className={field} placeholder="مثال: بكالوريوس تقنية معلومات"/></Label>
+        <Label name="سنوات الخبرة"><input min="0" max="50" step="1" type="number" value={minimumExperienceYears} onChange={e=>setMinimumExperienceYears(e.target.value)} className={field}/></Label>
+        <div className="sm:col-span-2"><Label name="المهارات المطلوبة *"><textarea required value={requiredSkills} onChange={e=>setRequiredSkills(e.target.value)} className={`${field} min-h-24 py-2`} placeholder="مهارات تقنية، قيادية، أو لغوية مفصولة بفواصل."/></Label></div>
+        <div className="sm:col-span-2"><Label name="المهام والمسؤوليات *"><textarea required value={responsibilities} onChange={e=>setResponsibilities(e.target.value)} className={`${field} min-h-28 py-2`} placeholder="اذكر المهام الأساسية ومسؤوليات الدور"/></Label></div>
+        {requestType==='INTERNAL'&&<div className="sm:col-span-2"><Label name="نوع التغطية الداخلية *"><select required value={internalCoverageReason} onChange={e=>setInternalCoverageReason(e.target.value)} className={field}><option value="" disabled>اختر نوع التغطية</option><option value="TRANSFER">نقل</option><option value="PROMOTION">ترقية</option><option value="REASSIGNMENT">إعادة توزيع</option><option value="SECONDMENT">تكليف</option></select></Label></div>}
+        {isRecruitment&&<>
+          <Label name="نوع التوظيف *"><select required value={employmentTypeId} onChange={e=>setEmploymentTypeId(e.target.value)} className={field}><option value="">اختر نوع التوظيف</option>{lookups?.employmentTypes.map(item=><option key={item.employmentTypeId} value={item.employmentTypeId}>{item.typeName}</option>)}</select></Label>
+          <Label name="طبيعة الدوام *"><select required value={workNature} onChange={e=>setWorkNature(e.target.value)} className={field}><option value="" disabled>اختر طبيعة الدوام</option><option value="PERMANENT">دوام دائم</option><option value="TEMPORARY">مؤقت</option><option value="CONTRACT">عقد</option><option value="INTERNSHIP">تدريب</option></select></Label>
+          <Label name="نمط العمل *"><select required value={workPattern} onChange={e=>setWorkPattern(e.target.value)} className={field}><option value="" disabled>اختر نمط العمل</option><option value="ONSITE">من الموقع</option><option value="REMOTE">عن بُعد</option><option value="HYBRID">مختلط</option></select></Label>
+          <Label name="الشهادات المطلوبة"><input value={requiredCertificates} onChange={e=>setRequiredCertificates(e.target.value)} className={field} placeholder="شهادات مهنية أو تراخيص"/></Label>
+          <div className="sm:col-span-2"><Label name="قالب تقييم المرشحين"><select value={evaluationTemplateId} onChange={e=>setEvaluationTemplateId(e.target.value)} className={field}><option value="">غير محدد</option>{lookups?.evaluationTemplates.map(item=><option key={item.recruitmentEvaluationTemplateId} value={item.recruitmentEvaluationTemplateId}>{item.templateName}</option>)}</select></Label></div>
+        </>}
+      </div>}
+      <div className="flex justify-between gap-2 border-t border-line pt-4">
+        {step>0?<button type="button" className={secondary} onClick={()=>setStep(step-1)}>السابق</button>:<span/>}
+        {step<2?<button type="button" className={primary} onClick={()=>setStep(step+1)}>التالي</button>:null}
+      </div>
     </Form>
   </Modal>
 }
 function RequestDetails({actor,request,onDecision,editDraft,go}:{actor:Account;request:HiringRequest;onDecision:(s:Stage,n:string,d?:string)=>void|Promise<void>;editDraft:()=>void;go:(p:string)=>void}){
   const [choice,setChoice]=useState<'approve'|'returned'|'rejected'|null>(null)
+  const [financeAssessment,setFinanceAssessment]=useState<Record<FinanceReviewFieldKey,string>>({
+    budgetAvailability:'',
+    appropriationSufficiency:'',
+    requestedQuantityFit:'',
+    financialPlanAlignment:'',
+  })
+  const [hrAssessment,setHrAssessment]=useState<Record<HrReviewFieldKey,string>>({
+    organizationalFit:'',
+    descriptionQualifications:'',
+    requestedQuantityFit:'',
+    workforcePlanFit:'',
+  })
   const {entry,stage,employeeId}=request
   const available=actions(actor,request)
   const canEditDraft=request.allowedActions?.includes('EDIT_DRAFT')??false
-  // ترجمة رموز خطوات مسار الاعتماد — نفس خريطة mapRequisition
-  const stepNames:Record<string,string>={
-    DEPARTMENT_HEAD_REVIEW:'مراجعة رئيس القسم',
-    IT_MANAGER_REVIEW:'مراجعة مدير تقنية المعلومات',
-    FINANCE_MANAGER_REVIEW:'مراجعة مدير المالية',
-    HR_MANAGER_APPROVAL:'اعتماد مدير الموارد البشرية',
-  }
-  const currentStepCode=request.currentStage?.toUpperCase()??''
+  const normalizedStepCode=request.currentStage?.trim().toUpperCase().replace(/[^A-Z0-9]+/g,'_').replace(/^_|_$/g,'')??''
+  const currentStepCode=stepAliases[normalizedStepCode]??normalizedStepCode
   const currentStepName=stepNames[currentStepCode]??request.currentStage??stepFor[stage]
   const myTurn=available.includes('approve')
+  const itManagerReview=actor.role==='ITManager'&&currentStepCode==='IT_MANAGER_REVIEW'
+  const hrManagerReview=actor.role==='HrManager'&&currentStepCode==='HR_MANAGER_APPROVAL'
   // تخصيص عرض مدير المالية: نفس النموذج الموحد، ببطاقة وإبراز مالي فقط
   const isFinanceStep=currentStepCode==='FINANCE_MANAGER_REVIEW'
   const isFinanceActor=actor.role==='FinanceManager'
   const financeView=isFinanceStep&&isFinanceActor
+  const previousManagerDecision=entry.history?.find(item=>item.title.startsWith('مراجعة مدير تقنية المعلومات'))
+  const previousApprovals=[
+    {label:'رئيس القسم',prefix:'مراجعة رئيس القسم'},
+    {label:'مدير الإدارة (مدير تقنية المعلومات)',prefix:'مراجعة مدير تقنية المعلومات'},
+    {label:'مدير المالية',prefix:'مراجعة مدير المالية'},
+  ].map(({label,prefix})=>({label,decision:entry.history?.find(item=>item.title.startsWith(prefix))}))
+  const coveragePath=request.requestType==='INTERNAL'?'داخلي':request.requestType==='RECRUITMENT'?'خارجي':'غير محدد'
+  const coverageDetails=request.requestType==='INTERNAL'
+    ? (({TRANSFER:'نقل',PROMOTION:'ترقية',REASSIGNMENT:'إعادة توزيع',SECONDMENT:'تكليف'} as Record<string,string>)[entry.values?.internalCoverageReason??'']??entry.values?.internalCoverageReason)
+    : request.requestType==='RECRUITMENT'
+      ? [
+          entry.values?.employmentType,
+          ({PERMANENT:'دوام دائم',TEMPORARY:'مؤقت',CONTRACT:'عقد',INTERNSHIP:'تدريب'} as Record<string,string>)[entry.values?.workNature??'']??entry.values?.workNature,
+          ({ONSITE:'من الموقع',REMOTE:'عن بُعد',HYBRID:'مختلط'} as Record<string,string>)[entry.values?.workPattern??'']??entry.values?.workPattern,
+        ].filter(Boolean).join(' · ')
+      : ''
+  function financeDecisionComment(note:string){
+    const missing=financeReviewFields.filter(({key})=>!financeAssessment[key])
+    if(missing.length)throw Error(`أكمل التقييم المالي: ${missing.map(({label})=>label).join('، ')}.`)
+    const assessment=`التقييم المالي:\n${financeReviewFields.map(({key,label})=>`${label}: ${financeAssessment[key]}`).join('\n')}`
+    const normalizedNote=note.trim()
+    const comment=[assessment,normalizedNote&&`ملاحظات مدير المالية: ${normalizedNote}`].filter(Boolean).join('\n\n')
+    if(comment.length>1000)throw Error('اختصر الملاحظات ليبقى مجموع التقييم المالي والملاحظات ضمن 1000 حرف.')
+    return comment
+  }
+  function hrDecisionComment(note:string){
+    const missing=hrReviewFields.filter(({key})=>!hrAssessment[key])
+    if(missing.length)throw Error(`أكمل مراجعة الموارد البشرية: ${missing.map(({label})=>label).join('، ')}.`)
+    const assessment=`مراجعة الموارد البشرية:\n${hrReviewFields.map(({key,label})=>`${label}: ${hrAssessment[key]}`).join('\n')}`
+    const route=`مسار التغطية: ${coveragePath}${coverageDetails?` — ${coverageDetails}`:''}`
+    const normalizedNote=note.trim()
+    const comment=[assessment,route,normalizedNote&&`ملاحظات مدير الموارد البشرية: ${normalizedNote}`].filter(Boolean).join('\n\n')
+    if(comment.length>1000)throw Error('اختصر الملاحظات ليبقى تقييم الموارد البشرية وملاحظات القرار ضمن 1000 حرف.')
+    return comment
+  }
   const isCompleted=['APPROVED','OPEN','FILLED','INTERNAL_FULFILLMENT_PENDING'].includes(entry.status)||stage==='approved'
   // لا يُرسم مخطط سير عملية في نموذج القرار: الحالة الحالية تُعرض نصيًا في بطاقة الحالة أعلاه،
   // والتتبع الفعلي للخطوات يبقى في سجل الإجراءات والقرارات وحده.
@@ -433,24 +572,50 @@ function RequestDetails({actor,request,onDecision,editDraft,go}:{actor:Account;r
     <Heading title={entry.name} desc={`طلب احتياج وظيفي · ${entry.id}`} action={<button className={secondary} onClick={()=>go('/requests')}>العودة للطلبات</button>}/>
     {/* بطاقة الحالة الذكية: تجيب فورًا هل القرار عند هذا المستخدم أم عند غيره */}
     {myTurn&&financeView&&<section className="rounded-2xl bg-warning p-5 text-white"><h2 className="text-lg font-bold">هذا الطلب بانتظار قرارك المالي الآن</h2><p className="mt-1 text-sm opacity-90">وصل الطلب إلى خطوة المالية بعد اعتماد الخطوات السابقة. قرارك هنا هو المراجعة المالية قبل الاعتماد النهائي من مدير الموارد البشرية — بعد اعتمادك ينتقل الطلب تلقائيًا إلى الخطوة التالية.</p></section>}
-    {myTurn&&!financeView&&<section className="rounded-2xl bg-primary p-5 text-white"><h2 className="text-lg font-bold">هذا الطلب بانتظار قرارك الآن</h2><p className="mt-1 text-sm opacity-90">أنت المسند إليه هذه الخطوة ({currentStepName}). بعد اعتمادك ينتقل الطلب تلقائيًا إلى الخطوة التالية في المسار دون أي إجراء إضافي منك.</p></section>}
+    {myTurn&&itManagerReview&&<section className="rounded-2xl bg-primary p-5 text-white"><h2 className="text-lg font-bold">مراجعة مدير الإدارة</h2><p className="mt-1 text-sm opacity-90">راجع مبررات الاحتياج والعدد والمؤهلات قبل اتخاذ القرار. بالموافقة ينتقل الطلب إلى مدير المالية وفق مسار الاعتماد المعتمد.</p></section>}
+    {myTurn&&hrManagerReview&&<section className="rounded-2xl bg-primary p-5 text-white"><h2 className="text-lg font-bold">المراجعة النهائية للموارد البشرية</h2><p className="mt-1 text-sm opacity-90">راجع الموافقات السابقة، والهيكل التنظيمي، ومواصفات الوظيفة، والعدد، وخطة القوى العاملة ومسار التغطية قبل اتخاذ القرار النهائي.</p></section>}
+    {myTurn&&!financeView&&!itManagerReview&&!hrManagerReview&&<section className="rounded-2xl bg-primary p-5 text-white"><h2 className="text-lg font-bold">هذا الطلب بانتظار قرارك الآن</h2><p className="mt-1 text-sm opacity-90">أنت المسند إليه هذه الخطوة ({currentStepName}). بعد اعتمادك ينتقل الطلب تلقائيًا إلى الخطوة التالية في المسار دون أي إجراء إضافي منك.</p></section>}
     {isCompleted&&!myTurn&&<section className="rounded-2xl bg-success-soft p-5 text-success"><h2 className="text-lg font-bold">اكتمل اعتماد هذا الطلب</h2><p className="mt-1 text-sm">تم اعتماد الطلب وفتح الشاغر. راجع سجل القرارات بالأسفل لتفاصيل كل خطوة.</p></section>}
     {!myTurn&&!isCompleted&&currentStepName&&<section className="rounded-2xl bg-info-soft p-5 text-info"><h2 className="text-lg font-bold">الطلب الآن لدى: {currentStepName}</h2><p className="mt-1 text-sm">{request.awaitingAssignment?'بانتظار تعيين المسؤول عن هذه الخطوة من النظام.':'سيظهر نموذج القرار هنا فور وصول الطلب إلى خطوتك.'}</p></section>}
     <div className={`${panel} grid gap-4 p-5 sm:grid-cols-3`}><div><p className="text-muted">الحالة</p><span className="mt-2 block"><Badge status={employeeId?'تم التعيين':entry.status}/></span></div><div><p className="text-muted">الخطوة الحالية</p><strong>{employeeId?'اكتمل إنشاء الملف الوظيفي':currentStepName}</strong></div><div><p className="text-muted">المسند إليه</p><strong>{request.awaitingAssignment?'بانتظار تعيين المسؤول':myTurn?'أنت':currentStepName}</strong></div></div>
     {/* بيانات الطلب كاملة */}
-    <Data highlightLabels={financeView?['عدد الشواغر','نوع التوظيف']:undefined} items={ [['المسمى الوظيفي',entry.name],['عدد الشواغر',entry.values?.vacancyCount??''],['نوع الطلب',request.requestType==='INTERNAL'?'داخلي — تلبية من داخل المنظمة':request.requestType==='RECRUITMENT'?'استقطاب خارجي — فتح شاغر':'غير محدد'],['الإدارة',entry.dept],['مقدم الطلب',entry.person],['تاريخ الطلب',entry.date],['نوع التوظيف',entry.values?.employmentType??''],['تاريخ المباشرة المستهدف',entry.values?.targetStartDate??''],['المؤهلات المطلوبة',entry.values?.requiredQualifications??''],['مبررات الاحتياج',entry.detail??'']] }/>
-    {financeView&&<p className="rounded-xl border border-gold/40 bg-warning-soft p-4 text-sm text-warning">تنبيه للمالية: لا يوجد في نموذج الاحتياج الحالي حقل تكلفة أو راتب مقترح أو مركز تكلفة — المراجعة المالية هنا اعتمادٌ للاحتياج نفسه (عدد الشواغر ونوع التوظيف)، لا مراجعة ميزانية بندية.</p>}
+    <Data highlightLabels={itManagerReview?['عدد الشواغر','المؤهل المطلوب','مبررات الاحتياج']:financeView?['عدد الشواغر','نوع التوظيف','مبررات الاحتياج','تاريخ المباشرة المستهدف']:hrManagerReview?['المسمى الوظيفي','عدد الشواغر','نوع الطلب','المؤهل المطلوب','مبررات الاحتياج','المهام والمسؤوليات']:undefined} items={ [
+      ['المسمى الوظيفي',entry.name],
+      ['عدد الشواغر',entry.values?.vacancyCount??''],
+      ['الأولوية',({LOW:'منخفضة',MEDIUM:'متوسطة',HIGH:'عالية',URGENT:'عاجلة'} as Record<string,string>)[entry.values?.priority??'']??entry.values?.priority??'غير محدد'],
+      ['نوع الطلب',request.requestType==='INTERNAL'?'داخلي — تغطية داخلية':request.requestType==='RECRUITMENT'?'استقطاب خارجي — فتح شاغر':'غير محدد'],
+      ['سبب الاحتياج',({NEW_POSITION:'وظيفة جديدة',REPLACEMENT:'استبدال مغادر',EXPANSION:'توسع الفريق',TEMPORARY_PROJECT:'مشروع مؤقت',INTERNAL_COVERAGE:'تغطية داخلية',OTHER:'سبب آخر'} as Record<string,string>)[entry.values?.needReason??'']??entry.values?.needReason??'غير محدد'],
+      ['الإدارة',entry.dept],
+      ['مقدم الطلب',entry.person],
+      ['تاريخ الطلب',entry.date],
+      ['نوع التوظيف',entry.values?.employmentType??'غير محدد'],
+      ['طبيعة الدوام',({PERMANENT:'دوام دائم',TEMPORARY:'مؤقت',CONTRACT:'عقد',INTERNSHIP:'تدريب'} as Record<string,string>)[entry.values?.workNature??'']??entry.values?.workNature??'غير محدد'],
+      ['نمط العمل',({ONSITE:'من الموقع',REMOTE:'عن بُعد',HYBRID:'مختلط'} as Record<string,string>)[entry.values?.workPattern??'']??entry.values?.workPattern??'غير محدد'],
+      ['نوع التغطية الداخلية',({TRANSFER:'نقل',PROMOTION:'ترقية',REASSIGNMENT:'إعادة توزيع',SECONDMENT:'تكليف'} as Record<string,string>)[entry.values?.internalCoverageReason??'']??entry.values?.internalCoverageReason??'غير مطبق'],
+      ['تاريخ المباشرة المستهدف',entry.values?.targetStartDate??''],
+      ['المؤهل المطلوب',entry.values?.requiredQualification??entry.values?.requiredQualifications??''],
+      ['سنوات الخبرة',entry.values?.minimumExperienceYears?`${entry.values.minimumExperienceYears} سنة`:'غير محدد'],
+      ['المهارات المطلوبة',entry.values?.requiredSkills??''],
+      ['المهام والمسؤوليات',entry.values?.responsibilities??''],
+      ['الشهادات المطلوبة',entry.values?.requiredCertificates??'غير مطلوبة'],
+      ['مبررات الاحتياج',entry.values?.justification??entry.detail??''],
+    ] }/>
+    {itManagerReview&&<section className={`${panel} space-y-3 border-primary/30 p-5`}><h2 className="text-lg font-bold">تقييم الاحتياج</h2><p className="text-sm text-muted">مراجعة مركزة للعناصر الأساسية قبل إحالة الطلب إلى المالية أو إعادته لمقدم الطلب.</p><dl className="grid gap-3 sm:grid-cols-2"><div className="rounded-xl bg-canvas p-3"><dt className="font-semibold text-muted">مبررات الاحتياج</dt><dd className="mt-1 whitespace-pre-wrap">{entry.values?.justification??entry.detail??'غير محددة'}</dd></div><div className="rounded-xl bg-canvas p-3"><dt className="font-semibold text-muted">العدد المطلوب</dt><dd className="mt-1">{entry.values?.vacancyCount??'غير محدد'} · {entry.values?.priority?`الأولوية: ${({LOW:'منخفضة',MEDIUM:'متوسطة',HIGH:'عالية',URGENT:'عاجلة'} as Record<string,string>)[entry.values.priority]??entry.values.priority}`:''}</dd></div><div className="rounded-xl bg-canvas p-3"><dt className="font-semibold text-muted">المؤهل والخبرة</dt><dd className="mt-1 whitespace-pre-wrap">{entry.values?.requiredQualification??entry.values?.requiredQualifications??'غير محدد'}{entry.values?.minimumExperienceYears!==undefined?` · خبرة ${entry.values.minimumExperienceYears} سنة`:''}</dd></div><div className="rounded-xl bg-canvas p-3"><dt className="font-semibold text-muted">المهارات المطلوبة</dt><dd className="mt-1 whitespace-pre-wrap">{entry.values?.requiredSkills??'غير محددة'}</dd></div><div className="rounded-xl bg-canvas p-3 sm:col-span-2"><dt className="font-semibold text-muted">المهام والمسؤوليات</dt><dd className="mt-1 whitespace-pre-wrap">{entry.values?.responsibilities??'غير محددة'}</dd></div></dl></section>}
+    {financeView&&<section className={`${panel} space-y-3 border-warning/30 p-5`}><h2 className="text-lg font-bold">قرار مدير الإدارة السابق</h2>{previousManagerDecision?<dl className="grid gap-3 sm:grid-cols-2"><div className="rounded-xl bg-canvas p-3"><dt className="font-semibold text-muted">القرار</dt><dd className="mt-1">{previousManagerDecision.title.split(' · ').slice(1).join(' · ')||'مسجل في سجل الموافقات'}</dd></div><div className="rounded-xl bg-canvas p-3"><dt className="font-semibold text-muted">التاريخ</dt><dd className="mt-1">{previousManagerDecision.date||'غير محدد'}</dd></div><div className="rounded-xl bg-canvas p-3 sm:col-span-2"><dt className="font-semibold text-muted">ملاحظات مدير الإدارة</dt><dd className="mt-1 whitespace-pre-wrap">{previousManagerDecision.note||'لم تُسجل ملاحظات مع القرار السابق.'}</dd></div></dl>:<p role="status" className="text-muted">لا يظهر قرار سابق لمدير الإدارة في سجل الموافقات لهذا الطلب.</p>}</section>}
+    {financeView&&<section className={`${panel} space-y-4 border-warning/30 p-5`}><div><h2 className="text-lg font-bold">التقييم المالي</h2><p className="mt-1 text-sm text-muted">قيّم عناصر الطلب المالية؛ لا تُعرض مبالغ أو مخصصات غير موجودة في بيانات الطلب.</p></div><div className="grid gap-4 sm:grid-cols-2">{financeReviewFields.map(({key,label,options})=><Label key={key} name={`${label} *`}><select aria-required={myTurn} disabled={!myTurn} value={financeAssessment[key]} onChange={event=>setFinanceAssessment(current=>({...current,[key]:event.target.value}))} className={field}><option value="">اختر التقييم</option>{options.map(option=><option key={option} value={option}>{option}</option>)}</select></Label>)}</div><p className="text-xs text-muted">يلزم استكمال التقييم قبل إرسال أي قرار. يُحفظ التقييم مع ملاحظات القرار في سجل الموافقات باستخدام حقل التعليق الحالي.</p></section>}
+    {hrManagerReview&&<section className={`${panel} space-y-4 border-primary/30 p-5`}><h2 className="text-lg font-bold">سجل الموافقات السابقة</h2><div className="grid gap-3 sm:grid-cols-3">{previousApprovals.map(({label,decision})=><article key={label} className="rounded-xl bg-canvas p-3"><h3 className="font-semibold">{label}</h3>{decision?<dl className="mt-2 space-y-2 text-sm"><div><dt className="text-muted">القرار</dt><dd>{decision.title.split(' · ').slice(1).join(' · ')||'مسجل في سجل الموافقات'}</dd></div><div><dt className="text-muted">التاريخ</dt><dd>{decision.date||'غير محدد'}</dd></div><div><dt className="text-muted">الملاحظات</dt><dd className="whitespace-pre-wrap">{decision.note||'لا توجد ملاحظات مسجلة.'}</dd></div></dl>:<p className="mt-2 text-sm text-muted">لا يوجد قرار مسجل في سجل الموافقات.</p>}</article>)}</div></section>}
+    {hrManagerReview&&<section className={`${panel} space-y-4 border-primary/30 p-5`}><div><h2 className="text-lg font-bold">مراجعة الموارد البشرية</h2><p className="mt-1 text-sm text-muted">قيّم توافق الطلب، ثم راجع مسار التغطية المحدد في بياناته. تحفظ نتائج المراجعة مع الملاحظة في حقل التعليق الحالي.</p></div><div className="grid gap-4 sm:grid-cols-2">{hrReviewFields.map(({key,label,options})=><Label key={key} name={`${label} *`}><select aria-required={myTurn} disabled={!myTurn} value={hrAssessment[key]} onChange={event=>setHrAssessment(current=>({...current,[key]:event.target.value}))} className={field}><option value="">اختر التقييم</option>{options.map(option=><option key={option} value={option}>{option}</option>)}</select></Label>)}<div className="rounded-xl bg-canvas p-3 sm:col-span-2"><p className="font-semibold text-muted">مسار التغطية في الطلب</p><p className="mt-1">{coveragePath}{coverageDetails?` — ${coverageDetails}`:''}</p><p className="mt-1 text-xs text-muted">المسار معروض من بيانات الطلب الحالية ولا يمكن تغييره من قرار المراجعة.</p></div></div><p className="text-xs text-muted">يلزم استكمال عناصر المراجعة الأربعة قبل إرسال أي قرار.</p></section>}
     {/* نموذج القرار: يظهر فقط لمن يملك إجراءً مصرحًا به من Backend */}
-    {myTurn&&<section className={`${panel} space-y-4 p-5`}><h2 className="text-lg font-bold">{financeView?'قرارك المالي':'قرارك'}</h2>
+    {myTurn&&<section className={`${panel} space-y-4 p-5`}><h2 className="text-lg font-bold">{itManagerReview?'قرار مدير الإدارة':financeView?'قرار مدير المالية':hrManagerReview?'الاعتماد النهائي لمدير الموارد البشرية':'قرارك'}</h2>
       <div className="grid gap-3 sm:grid-cols-3" role="radiogroup" aria-label="اختر القرار">
-        <button type="button" role="radio" aria-checked={choice==='approve'} onClick={()=>setChoice('approve')} className={`rounded-xl border-2 p-4 text-start ${choice==='approve'?'border-success bg-success-soft':'border-line hover:border-control'}`}><strong className="block">✓ {financeView?'اعتماد مالي':'اعتماد'}</strong><span className="mt-1 block text-sm text-muted">{financeView?'ينتقل الطلب إلى مدير الموارد البشرية للاعتماد النهائي وفتح الشاغر.':'ينتقل الطلب مباشرة إلى الخطوة التالية في المسار.'}</span></button>
-        {available.includes('returned')&&<button type="button" role="radio" aria-checked={choice==='returned'} onClick={()=>setChoice('returned')} className={`rounded-xl border-2 p-4 text-start ${choice==='returned'?'border-warning bg-warning-soft':'border-line hover:border-control'}`}><strong className="block">↩ إعادة للتعديل</strong><span className="mt-1 block text-sm text-muted">{financeView?'يعود الطلب إلى مقدمه مسودةً مع تعليقك — يُستخدم عادةً لتصحيح العدد أو نوع التوظيف.':'يعود الطلب إلى مقدمه مسودةً مع تعليقك لتصحيحه وإعادة إرساله.'}</span></button>}
-        {available.includes('rejected')&&<button type="button" role="radio" aria-checked={choice==='rejected'} onClick={()=>setChoice('rejected')} className={`rounded-xl border-2 p-4 text-start ${choice==='rejected'?'border-danger bg-danger-soft':'border-line hover:border-control'}`}><strong className="block">✕ رفض</strong><span className="mt-1 block text-sm text-muted">{financeView?'يُغلق الطلب نهائيًا مع ذكر سبب الرفض المالي في السجل.':'يُغلق الطلب نهائيًا مع ذكر سبب الرفض في السجل.'}</span></button>}
+        <button type="button" role="radio" aria-checked={choice==='approve'} onClick={()=>setChoice('approve')} className={`rounded-xl border-2 p-4 text-start ${choice==='approve'?'border-success bg-success-soft':'border-line hover:border-control'}`}><strong className="block">✓ {hrManagerReview?'الاعتماد النهائي':financeView?'الموافقة وإحالة الطلب إلى مدير الموارد البشرية':itManagerReview?'الموافقة وإحالة الطلب':'اعتماد'}</strong><span className="mt-1 block text-sm text-muted">{hrManagerReview?'يعتمد الطلب نهائيًا بعد مراجعة الموارد البشرية.':financeView?'ينتقل الطلب إلى مدير الموارد البشرية للمراجعة التالية.':itManagerReview?'يحيل الطلب إلى مدير المالية لمراجعته.':'ينتقل الطلب مباشرة إلى الخطوة التالية في المسار.'}</span></button>
+        {available.includes('returned')&&<button type="button" role="radio" aria-checked={choice==='returned'} onClick={()=>setChoice('returned')} className={`rounded-xl border-2 p-4 text-start ${choice==='returned'?'border-warning bg-warning-soft':'border-line hover:border-control'}`}><strong className="block">↩ {financeView?'إعادة لاستكمال أو تعديل البيانات':itManagerReview?'إعادة لرئيس القسم للتعديل':hrManagerReview?'إعادة الطلب للتعديل':'إعادة للتعديل'}</strong><span className="mt-1 block text-sm text-muted">{financeView?'يعاد الطلب إلى مقدمه مع ملاحظاتك لاستكمال البيانات أو تعديلها.':itManagerReview?'يعود الطلب إلى مقدمه مسودةً مع تعليقك لتصحيحه وإعادة إرساله.':hrManagerReview?'يعاد الطلب إلى مقدمه مع ملاحظات الموارد البشرية للتعديل.':'يعود الطلب إلى مقدمه مسودةً مع تعليقك لتصحيحه وإعادة إرساله.'}</span></button>}
+        {available.includes('rejected')&&<button type="button" role="radio" aria-checked={choice==='rejected'} onClick={()=>setChoice('rejected')} className={`rounded-xl border-2 p-4 text-start ${choice==='rejected'?'border-danger bg-danger-soft':'border-line hover:border-control'}`}><strong className="block">✕ {hrManagerReview?'رفض الطلب نهائيًا':'رفض الطلب'}</strong><span className="mt-1 block text-sm text-muted">{financeView?'يُغلق الطلب نهائيًا مع ذكر سبب الرفض المالي في السجل.':'يُغلق الطلب نهائيًا مع ذكر سبب الرفض في السجل.'}</span></button>}
       </div>
-      {choice&&<Form action={financeView&&choice==='approve'?'تأكيد الاعتماد المالي':decisionNames[choice]} buttonClass={choice==='approve'?primary:secondary} submit={async d=>{await onDecision(choice,val(d,'note'));setChoice(null)}}>
-        {choice==='returned'&&<Label name="تعليق إعادة التعديل (مطلوب)"><textarea required autoFocus className={`${field} py-2`} name="note" placeholder={financeView?"اكتب ما يجب تعديله ماليًا قبل إعادة الإرسال — مثال: تقليل العدد إلى شاغر واحد...":"اكتب ما يجب على مقدم الطلب تعديله قبل إعادة الإرسال..."}/></Label>}
-        {choice==='rejected'&&<Label name={financeView?"سبب الرفض المالي (مطلوب)":"سبب الرفض (مطلوب)"}><textarea required autoFocus className={`${field} py-2`} name="note" placeholder={financeView?"اذكر سبب الرفض المالي لهذا الطلب...":"اذكر سبب رفض هذا الطلب..."}/></Label>}
-        {choice==='approve'&&<Label name="ملاحظة الاعتماد (اختياري)"><textarea className={`${field} py-2`} name="note" placeholder={financeView?"ملاحظة اختيارية على قرار الاعتماد المالي...":"ملاحظة اختيارية على قرار الاعتماد..."}/></Label>}
+      {choice&&<Form action={hrManagerReview&&choice==='approve'?'اعتماد طلب الاحتياج نهائيًا':hrManagerReview&&choice==='returned'?'إعادة الطلب للتعديل':(financeView||hrManagerReview)&&choice==='rejected'?'رفض الطلب':financeView&&choice==='approve'?'الموافقة وإحالة الطلب إلى مدير الموارد البشرية':financeView&&choice==='returned'?'إعادة الطلب لاستكمال البيانات':itManagerReview&&choice==='approve'?'الموافقة وإحالة الطلب إلى المالية':itManagerReview&&choice==='returned'?'إعادة الطلب لرئيس القسم':decisionNames[choice]} buttonClass={choice==='approve'?primary:secondary} submit={async d=>{await onDecision(choice,financeView?financeDecisionComment(val(d,'note')):hrManagerReview?hrDecisionComment(val(d,'note')):val(d,'note'));setChoice(null)}}>
+        {choice==='returned'&&<Label name={financeView?'ملاحظات مدير المالية لاستكمال أو تعديل البيانات (مطلوبة)':itManagerReview?'ملاحظات مدير الإدارة لإعادة الطلب (مطلوبة)':hrManagerReview?'ملاحظات مدير الموارد البشرية لإعادة الطلب (مطلوبة)':'تعليق إعادة التعديل (مطلوب)'}><textarea required autoFocus maxLength={1000} className={`${field} py-2`} name="note" placeholder={financeView?'حدد البيانات المطلوب استكمالها أو تعديلها...':hrManagerReview?'حدد الملاحظات والتعديلات المطلوبة قبل إعادة الطلب...':'اكتب التعديلات المطلوبة ليعالجها رئيس القسم قبل إعادة الإرسال...'}/></Label>}
+        {choice==='rejected'&&<Label name={itManagerReview?'سبب الرفض (مطلوب)':financeView?'سبب الرفض المالي (مطلوب)':hrManagerReview?'سبب الرفض النهائي من مدير الموارد البشرية (مطلوب)':'سبب الرفض (مطلوب)'}><textarea required autoFocus minLength={3} maxLength={1000} className={`${field} py-2`} name="note" placeholder={itManagerReview?"اشرح سبب رفض الاحتياج ليظهر في سجل القرار...":financeView?"اذكر سبب الرفض المالي لهذا الطلب...":hrManagerReview?"اذكر السبب النهائي لرفض الطلب...":"اذكر سبب رفض هذا الطلب..."}/></Label>}
+        {choice==='approve'&&<Label name={financeView?'ملاحظات مدير المالية (اختيارية)':itManagerReview?'ملاحظات مدير الإدارة (اختيارية)':hrManagerReview?'ملاحظات مدير الموارد البشرية (اختيارية)':'ملاحظة الاعتماد (اختياري)'}><textarea maxLength={1000} className={`${field} py-2`} name="note" placeholder={financeView?'أضف أي ملاحظة إضافية على التقييم المالي...':itManagerReview||hrManagerReview?"أضف ملاحظة تُحفظ مع قرارك وتظهر في سجل الاعتماد...":"ملاحظة اختيارية على قرار الاعتماد..."}/></Label>}
       </Form>}
     </section>}
     {canEditDraft&&<section className={`${panel} p-5`}><button className={secondary} onClick={editDraft}>تعديل المسودة</button></section>}
@@ -666,6 +831,7 @@ export default function App(){
   function signOut(){authTokenStore.clear();setActorId('');setUsers([]);setRequests([]);setRequestsActorId('');setRequestLoadError('');setLoginEmail('');setMessage('');setToast('');go('/login')}
   async function reset(email:string):Promise<void>{ await authApi.forgotPassword(email.trim()) }
   function redeem(_l:Letter,_password:string){ throw Error('لم يتم توفير Endpoint تفعيل أو تحديث كلمة المرور من Backend بعد.') }
+  if(page==='careers')return <PublicCareersPortal go={go}/>
   if(auth||!actor)return <Auth key={auth?path:'/login'} path={auth?path:'/login'} users={users} letters={letters} loginEmail={loginEmail} setLoginEmail={setLoginEmail} message={message} go={go} reset={reset} redeem={redeem} signIn={a=>{setUsers([a]);setActorId(a.id);setMessage('');go('/dashboard')}}/>
 
   const hr=isHR(actor.role)
@@ -759,7 +925,7 @@ export default function App(){
     if((sub!==undefined&&!['attendance','projects'].includes(page))||(id!==undefined&&!showLegacy&&!['attendance','projects','request','directory','profile','employee-creation-requests'].includes(page)))return <Empty><p role="alert">الصفحة غير متاحة لهذا الدور في العرض.</p></Empty>
     if(page==='employee-creation-requests'&&actor)return <EmployeeCreationWorkspace actor={actor} recordId={id} go={go} toast={setToast} onEmployeeFinalized={()=>setEmployeeRefresh(value=>value+1)}/>
     if(page==='department-head-assignments'&&actor)return <DepartmentRoleAssignmentsWorkspace actor={actor} toast={setToast}/>
-    if(['jobs','candidates','interviews','offers','hiring-requests'].includes(page)&&actor)return <RecruitmentWorkspace page={page} actor={actor} toast={setToast}/>
+    if(['jobs','candidates','interviews','offers','hiring-requests'].includes(page)&&actor)return <RecruitmentWorkspace page={page} actor={actor} toast={setToast} go={go}/>
     if(page==='attendance'&&attendanceAccess)return <Attendance key={path} actor={actor!} path={path} people={employees} accounts={users} rows={records.attendance ?? []} corrections={corrections} rules={rules} projects={projects} go={go} save={persistAttendance} saveCorrection={persistCorrection} updateRules={(_next: typeof rules) => { throw Error('لم يتم توفير Endpoint إعدادات التشغيل من Backend بعد.') }} notify={notify} toast={setToast}/>
     if(page==='projects'&&projectAccess)return <Empty><p role="alert">هذه الوحدة غير مفعّلة: لم يثبت عقد Backend للمشاريع والمهام والتكاليف.</p></Empty>
     if(page==='module-settings'&&admin)return <OperationsSettings actor={actor!} rules={rules} update={next=>{setRules(next);setToast('تم تحديث صلاحيات الوصول في جلسة المستخدم.')}}/>
@@ -786,7 +952,7 @@ export default function App(){
       const requisitionId=Number(request.entry.id)
       if(!Number.isFinite(requisitionId)) throw Error('معرّف الطلب غير صالح.')
       let updated:JobRequisitionResponse
-      if(s==='approve')updated=await requisitionsApi.approve(requisitionId)
+      if(s==='approve')updated=await requisitionsApi.approve(requisitionId,n)
       else if(s==='returned')updated=await requisitionsApi.requestChanges(requisitionId,n)
       else if(s==='rejected')updated=await requisitionsApi.reject(requisitionId,n)
       else if(s==='approved')updated=await requisitionsApi.open(requisitionId)
