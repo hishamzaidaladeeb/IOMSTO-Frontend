@@ -5,9 +5,11 @@ import { formatDay, isoDay, type Employee, type Entry } from '@/domain/hr/types.
 import { roles, type Account } from '@/domain/identity/identity.ts'
 import { attendanceScope, attendanceStatus, canDecideCorrection, correctionScope, currentTime, event, idFor, lateMinutes, managesProject, payrollAttendance, validHours, workMinutes, writeAttendance, type Correction, type Project, type Rules } from '@/domain/operations/operations.ts'
 import { History, OperationDialog, RequiredText, Stats, Tabs, Unavailable, value, type Dialog } from '@/shared/components/operations-ui.tsx'
+import { attendanceDetails, calculateAttendanceStats, formatDuration } from '@/features/attendance/attendanceStats.ts'
+import type { Service } from '@/domain/transactions/transactions.ts'
 
 type Props = {
-  actor: Account; path: string; people: Employee[]; accounts: Account[]; rows: Entry[]; corrections: Correction[]; rules: Rules; projects: Project[];
+  actor: Account; path: string; people: Employee[]; accounts: Account[]; rows: Entry[]; corrections: Correction[]; rules: Rules; projects: Project[]; services: Service[];
   go: (p: string) => void; save: (e: Entry) => void; saveCorrection: (c: Correction) => void;
   updateRules: (rules: Rules) => void; notify: (target: string, text: string, path: string) => void; toast: (text: string) => void;
 }
@@ -34,7 +36,7 @@ const requestPath = (id: string) => `${base}/correction/${id}`
 const total = (rows: Entry[], fn: (row: Entry) => number) => rows.reduce((n,r) => n + fn(r), 0)
 const hours = (e?: Entry) => <><Label name="وقت الحضور"><input required name="start" type="time" className={field} defaultValue={e?.values?.in || '08:00'}/></Label><Label name="وقت الانصراف"><input name="end" type="time" className={field} defaultValue={e?.values?.out || ''}/></Label></>
 
-export default function Attendance({ actor, path, people, accounts, rows, corrections, rules, projects, go, save, saveCorrection, updateRules, notify, toast }: Props) {
+export default function Attendance({ actor, path, people, accounts, rows, corrections, rules, projects, services, go, save, saveCorrection, updateRules, notify, toast }: Props) {
   const [route, search] = path.split('?')
   const [view, id, extra] = route.split('/').slice(2)
   const params = new URLSearchParams(search)
@@ -67,6 +69,34 @@ export default function Attendance({ actor, path, people, accounts, rows, correc
   const myToday = todays.find(e => e.employeeId === actor.employeeId)
   const recordStatus = (e: Entry) => attendanceStatus(e, rules)
   const abnormal = (e: Entry) => ['متأخر','غائب'].includes(recordStatus(e)) || Boolean(e.values?.in && !e.values.out && e.day !== today)
+  const [periodYear, periodMonth] = month.split('-').map(Number)
+  const periodEnd = new Date(periodYear, periodMonth, 0).getDate()
+  const period = { from: `${month}-01`, to: `${month}-${String(periodEnd).padStart(2, '0')}` }
+  const periodRows = scoped.filter(e => e.day?.startsWith(month))
+  const periodLeaves = services.filter(item => item.employee && scopedIds.has(item.employee))
+  const hasAttendanceData = periodRows.length > 0
+  const hasLeaveData = services.some(item => item.kind === 'leave')
+  const overviewStats = calculateAttendanceStats(periodRows, rules, period, periodLeaves)
+  const lateDetails = attendanceDetails(periodRows, rules, period, recordStatus).filter(detail => detail.lateMinutes !== undefined && detail.lateMinutes > 0)
+  const metric = (label: string, metricValue: string | number, icon: string, tone: string, description?: string) =>
+    <article className={`${panel} border-s-4 ${tone} p-4 sm:p-5`}><div className="mb-3 grid size-10 place-items-center rounded-xl bg-canvas"><Icon name={icon}/></div><p className="font-medium text-muted">{label}</p><strong className="mt-1 block min-h-9 text-2xl leading-tight tabular-nums">{metricValue}</strong>{description && <p className="mt-2 text-xs text-muted">{description}</p>}</article>
+  const attendanceMetrics = () => <>
+    <section aria-labelledby="attendance-period-stats" className="space-y-3">
+      <div className="flex flex-wrap items-baseline justify-between gap-2"><h2 id="attendance-period-stats" className="text-xl font-bold">إحصائيات الفترة</h2><p className="text-sm text-muted">من {formatDay(period.from)} إلى {formatDay(period.to)} · من السجلات المتاحة</p></div>
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        {metric('أيام الحضور', hasAttendanceData ? overviewStats.attendanceDays : 'غير متاح', 'calendar', 'border-success', hasAttendanceData ? 'أيام فريدة لها وقت حضور فعلي' : 'لا توجد سجلات حضور متاحة من المصدر الحالي')}
+        {metric('أيام الغياب المؤكد', overviewStats.confirmedAbsenceDays ?? 'غير متاح', 'alert', 'border-danger', overviewStats.confirmedAbsenceDays === undefined ? 'يلزم تقويم أيام العمل من النظام' : 'بعد استبعاد الإجازات المعتمدة')}
+        {metric('أيام الإجازات المعتمدة', hasLeaveData ? overviewStats.leaveDays : 'غير متاح', 'file', 'border-info', hasLeaveData ? 'الطلبات المعتمدة فقط' : 'لا يوجد مصدر إجازات محمّل لهذه الصفحة')}
+        {metric('أيام التأخير', hasAttendanceData ? overviewStats.lateDays : 'غير متاح', 'trend', 'border-warning', hasAttendanceData ? 'وفق بداية الدوام وفترة السماح المسجلتين' : 'لا توجد سجلات حضور متاحة من المصدر الحالي')}
+        {metric('إجمالي مدة التأخير', hasAttendanceData ? formatDuration(overviewStats.totalLateMinutes) : 'غير متاح', 'clock', 'border-warning', 'لا تُجمع السجلات الناقصة أو المكررة')}
+        {metric('متوسط التأخير', !hasAttendanceData || overviewStats.averageLateMinutes === undefined ? 'غير متاح' : formatDuration(overviewStats.averageLateMinutes), 'chart', 'border-warning', overviewStats.lateDays ? 'متوسط أيام التأخير المسجلة' : 'لا توجد أيام تأخير مكتملة')}
+      </div>
+    </section>
+    <section className={`${panel} space-y-3 p-4 sm:p-5`} aria-labelledby="attendance-late-details">
+      <div><h2 id="attendance-late-details" className="text-xl font-bold">تفاصيل التأخير اليومية</h2><p className="mt-1 text-sm text-muted">تُعرض المدة فقط عند توفر وقت الحضور وبداية الدوام من قواعد النظام.</p></div>
+      {lateDetails.length ? <Table headers={['التاريخ واليوم', 'الحضور الفعلي', 'بداية الدوام المتوقعة', 'مدة التأخير', 'الحالة', 'الملاحظات']} rows={lateDetails.map(detail => [formatDay(detail.day), <bdi>{detail.actualIn}</bdi>, <bdi>{detail.expectedStart || 'غير متاح'}</bdi>, formatDuration(detail.lateMinutes), <Badge status={detail.status}/>, detail.note || '—'])}/> : <p className="text-muted">لا توجد سجلات تأخير مكتملة في الفترة المحددة.</p>}
+    </section>
+  </>
   if (actor.role === 'FinanceManager') {
     if (view !== undefined) return <Unavailable/>
     const impact = payrollAttendance(actor,rows,rules).filter(e=>e.day?.startsWith(month))
@@ -177,7 +207,7 @@ export default function Attendance({ actor, path, people, accounts, rows, correc
         <dl className="flex flex-wrap gap-x-7 gap-y-2">{(self ? [['الحضور',myToday?.values?.in || '—'],['الانصراف',myToday?.values?.out || '—']] : [['بدء الدوام',rules.start],['فترة السماح',`${rules.grace} دقيقة`]]).map(([label,time])=><div key={label}><dt className="text-muted">{label}</dt><dd className="text-lg leading-tight font-bold tabular-nums"><bdi>{time}</bdi></dd></div>)}</dl>
         {canClock && <div className="flex flex-wrap items-center gap-2">{!myToday?.values?.in ? <button className={primary} onClick={clock}><Icon name="clock" size={17}/>تسجيل الحضور</button> : !myToday.values.out ? <button className={primary} onClick={clock}>تسجيل الانصراف</button> : <Badge status="اكتمل تسجيل اليوم"/>}<button className={secondary} onClick={() => requestForm(myToday)}>طلب تصحيح</button></div>}
       </section>
-      {stats(todays, true)}
+      {attendanceMetrics()}
       <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-xl font-bold">آخر سجلات الدوام</h2><button className={secondary} onClick={() => go(`${base}/day`)}>عرض سجل اليوم<Icon name="arrow" size={16}/></button></div>
       {table(todays.slice(0, 6))}
     </>
