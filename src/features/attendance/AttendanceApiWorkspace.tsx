@@ -59,7 +59,7 @@ export default function AttendanceApiWorkspace({ actor, toast }: Props) {
   async function record(type:1|2) {
     setSaving(true);setError('')
     try {
-      await attendanceApi.recordEvent({eventType:type,occurredAt:new Date().toISOString(),sourceReference:'IOMSTO_WEB'})
+      await attendanceApi.recordEvent({eventType:String(type),occurredAt:new Date().toISOString(),sourceReference:'IOMSTO_WEB'})
       toast(type===1?'تم تسجيل الحضور في Backend.':'تم تسجيل الانصراف في Backend.')
       await load()
     } catch(reason) { setError(apiErrorMessage(reason)) }
@@ -85,7 +85,7 @@ export default function AttendanceApiWorkspace({ actor, toast }: Props) {
     }
     setSaving(true);setError('')
     try {
-      const created=await attendanceApi.submitCorrection(dayId,request)
+      const created=await attendanceApi.submitCorrection(dayId,request) as AttendanceCorrection
       setLastSubmission(created);toast('تم إرسال طلب التصحيح إلى Workflow في Backend.');await load()
     } catch(reason) { setError(apiErrorMessage(reason)) }
     finally { setSaving(false) }
@@ -96,7 +96,7 @@ export default function AttendanceApiWorkspace({ actor, toast }: Props) {
     if(decision!==1&&!reason.trim()){setError('سبب الرفض أو الإرجاع مطلوب.');return}
     setSaving(true);setError('')
     try {
-      await attendanceApi.decideCorrection(correction.attendanceCorrectionId,{decision,reason:reason.trim()||undefined})
+      await attendanceApi.decideCorrection(correction.attendanceCorrectionId,{decision:String(decision),reason:reason.trim()||undefined})
       toast(decision===1?'تم اعتماد التصحيح.':decision===2?'تم رفض التصحيح.':'أعيد التصحيح إلى مقدمه.')
       await load()
     } catch(error) { setError(apiErrorMessage(error)) }

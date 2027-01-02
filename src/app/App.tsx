@@ -18,7 +18,7 @@ import { canAct, canConsult, canPay, nextStep, reviewHistory, reviewUnit, units,
 import OperationsSettings from '@/features/operations/OperationsSettings.tsx'
 import { attendanceScope, attendanceStatus, correctionScope, emptyRules, operationAccess, projectTasks, readsProject, type Correction, type Project } from '@/domain/operations/operations.ts'
 import { History, OperationDialog, type Dialog } from '@/shared/components/operations-ui.tsx'
-import EmployeePortal from '@/features/employee-portal/EmployeePortal.tsx'
+import EmployeePortal from '@/features/employee-portal/EmployeePortalDemo.tsx'
 import { emptyAppState } from '@/app/state/appState.ts'
 import { authApi } from '@/api/services/auth.ts'
 import { employeesApi } from '@/api/services/employees.ts'
@@ -177,21 +177,26 @@ function Auth({path,users,letters,signIn,reset,redeem,go,loginEmail,setLoginEmai
     }
     if(!login.accessToken) throw Error('لم يُرجع Backend رمز دخول صالحًا. تحقق من استجابة عقد تسجيل الدخول.')
     authTokenStore.set(login.accessToken)
-    const me = await authApi.me()
-    const role = ROLE_PRIORITY.find(candidate => me.roles.includes(candidate))
-    if(!role) throw Error('تم تسجيل الدخول، لكن دور الحساب غير مدعوم في واجهة العرض.')
-    signIn({
-      id:me.userId,
-      role,
-      roles:me.roles.filter((item): item is Role => item in roles),
-      name:me.fullName?.trim()||me.username,
-      email:me.username,
-      employeeId:me.employeeId ? String(me.employeeId) : '',
-      departmentId:me.accessScope?.departments?.[0]?.departmentId,
-      departmentName:me.accessScope?.departments?.[0]?.departmentName,
-      departmentScopes:me.accessScope?.departments?.map(department=>({departmentId:department.departmentId,departmentName:department.departmentName??String(department.departmentId)})),
-      permissions:collectPermissions(me),
-    })
+    try {
+      const me = await authApi.me()
+      const role = ROLE_PRIORITY.find(candidate => me.roles.includes(candidate))
+      if(!role) throw Error('تم تسجيل الدخول، لكن دور الحساب غير مدعوم في واجهة العرض.')
+      signIn({
+        id:me.userId,
+        role,
+        roles:me.roles.filter((item): item is Role => item in roles),
+        name:me.fullName?.trim()||me.username,
+        email:me.username,
+        employeeId:me.employeeId ? String(me.employeeId) : '',
+        departmentId:me.accessScope?.departments?.[0]?.departmentId,
+        departmentName:me.accessScope?.departments?.[0]?.departmentName,
+        departmentScopes:me.accessScope?.departments?.map(department=>({departmentId:department.departmentId,departmentName:department.departmentName??String(department.departmentId)})),
+        permissions:collectPermissions(me),
+      })
+    } catch (error) {
+      authTokenStore.clear()
+      throw error
+    }
   }
   const [kind,tokenFromPath]=path.split('/').slice(1)
   const link=kind==='activate'||kind==='reset'
@@ -669,6 +674,7 @@ export default function App(){
   const [editingRequisitionId,setEditingRequisitionId]=useState<number>()
   const [operation,setOperation]=useState<Dialog>()
   const [toast,setToast]=useState(''),[menu,setMenu]=useState(false)
+  const [signingOut,setSigningOut]=useState(false)
   const [destination,setDestination]=useState('')
   const searchInput=useRef<HTMLInputElement>(null)
   const menuButton=useRef<HTMLButtonElement>(null)
@@ -829,12 +835,49 @@ export default function App(){
   const params=new URLSearchParams(search)
   const [page,id,sub]=route.split('/').slice(1)
   const auth=['login','forgot','activate','reset'].includes(page)
-  function signOut(){authTokenStore.clear();setActorId('');setUsers([]);setRequests([]);setRequestsActorId('');setRequestLoadError('');setLoginEmail('');setMessage('');setToast('');go('/login')}
+  useEffect(()=>{
+    if(!actor && page!=='careers' && !auth && !authTokenStore.get() && readPath()!=='/login'){
+      location.hash='/login'
+      setPath('/login')
+    }
+  },[actor,auth,page,path])
+  async function signOut(){
+    if(signingOut)return
+    setSigningOut(true)
+    try{
+      // No logout endpoint is exposed by the current Backend contract. Clear only
+      // authentication state and all user-derived in-memory data locally.
+      authTokenStore.clear()
+      setActorId('')
+      setUsers([])
+      setRequests([])
+      setRequestsActorId('')
+      setRequestLoadError('')
+      setEmployees([])
+      setRecords(emptyHrRecords())
+      setProjects([])
+      setRules(emptyRules)
+      setServices([])
+      setCorrections([])
+      setHrDashboard(null)
+      setLetters([])
+      setNotices([])
+      setServerNotices([])
+      setServerUnreadCount(0)
+      setNotificationError('')
+      setLoginEmail('')
+      setMessage('')
+      setToast('')
+      go('/login')
+    } finally {
+      setSigningOut(false)
+    }
+  }
   async function reset(email:string):Promise<void>{ await authApi.forgotPassword(email.trim()) }
   function redeem(_l:Letter,_password:string){ throw Error('لم يتم توفير Endpoint تفعيل أو تحديث كلمة المرور من Backend بعد.') }
   if(page==='careers')return <PublicCareersPortal go={go}/>
   if(auth||!actor)return <Auth key={auth?path:'/login'} path={auth?path:'/login'} users={users} letters={letters} loginEmail={loginEmail} setLoginEmail={setLoginEmail} message={message} go={go} reset={reset} redeem={redeem} signIn={a=>{setUsers([a]);setActorId(a.id);setMessage('');go('/dashboard')}}/>
-  const employeePortal = actor.role==='Employee' ? <EmployeePortal actor={actor} path={path} go={go} signOut={signOut} toast={setToast}/> : null
+  const employeePortal = actor.role==='Employee' ? <EmployeePortal actor={actor} path={path} go={go} signOut={signOut} signOutBusy={signingOut} toast={setToast}/> : null
   if(employeePortal) return employeePortal
 
   const hr=isHR(actor.role)
@@ -1001,7 +1044,7 @@ export default function App(){
     }} className={`${menu?'flex':'hidden lg:flex'} fixed inset-y-0 start-0 z-40 w-[min(85vw,240px)] flex-col border-e border-line bg-surface text-ink lg:sticky lg:top-0 lg:h-dvh`}>
       <div className="flex min-h-[72px] shrink-0 items-center justify-between gap-2 border-b border-line px-3"><button ref={navStart} className="min-w-0 truncate rounded-lg py-1 text-start" onClick={()=>go('/dashboard')}><Logo/></button><button className={`${secondary} shrink-0 px-0 lg:hidden`} aria-label="إغلاق التنقل" onClick={closeNav}><Icon name="close" size={17}/></button></div>
       <nav aria-label="التنقل الرئيسي" className="min-h-0 grow space-y-5 overflow-y-auto overscroll-contain px-3 py-5">{nav.map(g=><section className="space-y-0.5" key={g.title}><h2 className="mb-1 px-3 font-medium text-muted">{g.title}</h2>{g.items.map(([url,label,icon])=>{const active=route===url||(url===`/${page}`&&!route.startsWith('/projects/tasks'))||(url==='/requests'&&page==='request')||(url==='/directory'&&page==='profile'&&route!==own)||(url==='/organization'&&page==='orgUnits')||(url==='/projects/tasks'&&route.startsWith('/projects/tasks/'));return <button aria-current={active?'page':undefined} key={url} className={`relative flex min-h-11 w-full items-center gap-2.5 rounded-xl px-3 text-start font-medium transition-colors focus-visible:-outline-offset-2 ${active?'bg-wash font-bold text-brand':'text-muted hover:bg-raised'}`} onClick={()=>go(url)}>{active&&<span className="absolute inset-y-2.5 start-0 w-[3px] rounded-full bg-brand"/>}<Icon name={icon} size={18}/><span className="grow">{label}</span>{url==='/inbox'&&tasks.length>0&&<span className="rounded-full bg-info-soft px-2 text-xs text-info">{tasks.length}</span>}</button>})}</section>)}</nav>
-      <div className="shrink-0 border-t border-line p-3"><button className="flex min-h-11 w-full items-center gap-2.5 rounded-xl px-2 text-start hover:bg-raised" onClick={()=>go(own)}><Avatar name={actor.name}/><span><strong className="block">{actor.name}</strong><span className="text-muted">{roles[actor.role][0]}</span></span></button><button className="flex min-h-11 w-full items-center gap-2.5 rounded-xl px-2 text-start text-muted hover:bg-raised" onClick={signOut}><Icon name="logout" size={18}/>تسجيل الخروج / تبديل الدور</button></div>
+      <div className="shrink-0 border-t border-line p-3"><button className="flex min-h-11 w-full items-center gap-2.5 rounded-xl px-2 text-start hover:bg-raised" onClick={()=>go(own)}><Avatar name={actor.name}/><span><strong className="block">{actor.name}</strong><span className="text-muted">{roles[actor.role][0]}</span></span></button><button disabled={signingOut} aria-busy={signingOut} className="flex min-h-11 w-full items-center gap-2.5 rounded-xl px-2 text-start text-muted hover:bg-raised disabled:cursor-wait disabled:opacity-70" onClick={()=>void signOut()}><Icon name="logout" size={18}/>{signingOut?'جارٍ تسجيل الخروج…':'تسجيل الخروج / تبديل الدور'}</button></div>
     </aside>
     <div className="min-w-0" inert={menu||undefined}><header className="sticky top-0 z-20 border-b border-line bg-surface/95 backdrop-blur-xl"><div className="mx-auto flex min-h-[72px] max-w-[1560px] items-center justify-between gap-3 px-3 py-2 sm:px-7">
       <div className="flex min-w-0 items-center gap-2.5"><button ref={menuButton} className={`${secondary} px-0 lg:hidden`} aria-label="فتح التنقل" aria-expanded={menu} aria-controls="navigation" onClick={()=>setMenu(true)}><Icon name="menu" size={18}/></button><span className="hidden items-center gap-2 text-muted xl:inline-flex"><Icon name="grid" size={16}/>مساحة العمل<Icon name="chevron" size={14} className="rotate-180"/></span><span className="font-semibold wrap-anywhere">{pageLabel}</span></div>

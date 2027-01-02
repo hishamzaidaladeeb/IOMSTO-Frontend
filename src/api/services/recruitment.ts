@@ -1,6 +1,6 @@
 import { httpClient } from '@/api/httpClient.ts'
 import type { CandidateEvaluation } from '@/api/types/candidates.ts'
-import type { CandidateInterview, CandidatePortalDocument, CandidatePortalReceipt, CandidatePortalTracking, JobOffer, PublicVacancyPage } from '@/api/types/recruitment.ts'
+import type { CandidateInterview, CandidatePortalDocument, CandidatePortalReceipt, CandidatePortalTracking, JobOffer, PublicVacancyPage, Vacancy } from '@/api/types/recruitment.ts'
 
 export const recruitmentApi = {
   scheduleInterview: (applicationId: number, request: {
